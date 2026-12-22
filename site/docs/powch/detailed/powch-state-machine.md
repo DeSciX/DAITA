@@ -12,13 +12,13 @@ The SDK sends these types to the Powch App iframe. Payload is enriched with `bra
 
 | Type | Payload (typical) | Description |
 |------|-------------------|-------------|
-| `POWCH_LOGIN` | `{ origin?, require?, purpose? }` | Start high-level login flow (SSO) |
-| `POWCH_CONNECT_WALLET` | `{ signatureMessage?, startMode?, instruction?, isRequirement?, purpose? }` | Start wallet connect flow; returns walletAddress, walletSignature, onboardingComplete. Starts WalletConnectFlowController. |
+| `POWCH_LOGIN` | `{ require?, purpose?, adminInvite?, communityId? }` (`origin` is stamped by Powch from the browser) | Start high-level login flow (SSO). `communityId`, optional: the host page's community id (its token symbol in lowercase, 1-7 letters or digits), a display hint for the first-run welcome step. A malformed or non-string value refuses the request `COMMUNITY_INVALID`. Its existence is looked up only by the first-run walkthrough, and no lookup outcome ever refuses or delays a sign-in (an unknown or unreachable community is shown on Buy with Card). Absent: no check. |
+| `POWCH_CONNECT_WALLET` | `{ startMode?, instruction? }` (a `signatureMessage` is refused `HOST_FIELD_REFUSED`: text to sign is `POWCH_SIGN_MESSAGE`) | Start wallet connect flow; returns walletAddress, walletSignature, onboardingComplete. Starts WalletConnectFlowController. |
 | `POWCH_SIGN` | `{ data, address, actionType? }` | High-level sign intent (message/tx/typedData) |
 | `POWCH_RECEIVE` | `{ amount, token, reason }` | Request to receive payment (opens wallet/receive) |
 | `POWCH_SEND` | `{ amount, token, destination }` | Request to send payment (opens wallet/send) |
 | `POWCH_OPEN` | `{ tab? }` | Open Powch, switching to `tab` (a `TAB_IDS` value, e.g. `cards`, `portfolio`, `activity`) when given |
-| `POWCH_AUTH` | `{ origin?, require?, purpose?, signatureMessage? }` | Legacy auth flow (aliased to POWCH_LOGIN) |
+| `POWCH_AUTH` | as `POWCH_LOGIN` | Legacy auth flow (aliased to POWCH_LOGIN) |
 | `POWCH_LOGOUT` | — | Clear blob, identity cache, set LOCKED / IDLE |
 | `POWCH_SIGN_TX` | `{ tx, address }` | Request tx sign; machine sets SIGN_CONFIRM |
 | `POWCH_SIGN_MESSAGE` | `{ message, address }` | Request message sign; SIGN_CONFIRM |
@@ -34,7 +34,7 @@ Every post goes through one host-channel module. A reply goes to the window that
 | Type | Payload | Sent to | Description |
 |------|---------|---------|-------------|
 | `POWCH_READY` | — | parent, `'*'` | Iframe loaded and listener attached |
-| `POWCH_UI_CLOSE` | — | parent, `'*'` | Request Host to close sidebar |
+| `POWCH_UI_CLOSE` | — | parent, `'*'` | Request Host to close sidebar. Sent on the user's own close (the header X, the menu's Close) and once after a returning user's finished sign-in: the panel shows "Signed in." for `SIGNED_IN_NOTICE_MS`, then closes (`flows/signedInNotice.js`, called by `FlowRunner.endTopLevelFlowView`). The close is cancelled when anything else happens on the panel (a flow starts, the user taps or navigates, a session change). "Returning sign-in" is the auth flow's own result facts (`signInCompleted` and not `completedOnboarding`): an already-unlocked vault shown the flow again signs nobody in and stays silent. A sign-in that completed the account's onboarding in this flow (`completedOnboarding`, set by SUBMIT_TOS) is followed by the run-once first-run walkthrough (`FirstRunFlowController`, `flows/firstRun.js`): one "Unlock your wallet" tap, answerable only by that account's passkey, when the vault in the panel is locked (an account created in the Continue-on-Powch window), then the welcome step (Buy with Card / Buy with Crypto / No thanks). When it ends, a host's sign-in that was answered is confirmed ("Signed in.") and the panel closes; with no host the panel stays open on the Portfolio tab. A host's sign-in request that arrives while a screen of a flow other than the sign-in flow is on show is refused `FLOW_STILL_RUNNING` and that screen stays: the first-run walkthrough (its unlock tap included), the pre-flight "Sign in to continue" before another flow, the wallet manager, wallet connect, a send, a send by email, an offer, a swap, the wallet sheet, a buy. The sign-in flow's own screens (the sign-in choice, unlock failed, the create screens, email and ToS, consent) are still replaced by the host's request. A cancelled or failed flow clears its overlay and the panel stays open |
 | `POWCH_STATE_UPDATE` | `{ isAuthenticated, displayAddress?, sessionInfo? }` | the requesting window, its origin | After a sign-in that a host request started; `displayAddress` is the consented `walletAddress`. A sign-in no host asked for (inside the Powch UI, top-level Powch) posts nothing. |
 | `POWCH_RESPONSE` | `{ requestId, success, payload? \| error? }` | the requesting window, its origin | Reply to a Host request. When `success: false`, `error` may be `'Powch UI not visible'` (visibility gate). |
 

@@ -10,9 +10,7 @@ Measured 2026-10-22. The deployed bundles at that time:
 | Surface | Entry served | What it carries |
 |---|---|---|
 | PROD Powch `https://powch.descix.net/` | `assets/index-VtHiTgLI.js` | no New-account popup: `CREATE_AT_TOP_LEVEL` 0 hits |
-| DEV Powch `https://powch.dev.descix.net/` | `assets/index-BcC9gy3g.js` (Powch main `9e54ffe`) | the popup: `CREATE_AT_TOP_LEVEL` 2, `TOP_LEVEL_CREATED` 2 |
 | PROD shell `https://descix.net/` | `/prod/daita/site/assets/index-DYfZ2w4B.js` | sidebar `https://powch.descix.net/` |
-| DEV shell `https://dev.descix.net/` | `/dev/daita/site/assets/index-BjkI9I4w.js` | sidebar `https://powch.dev.descix.net/` |
 
 Until the popup build is uploaded to PROD Powch, New account on PROD behaves as the PROD rows below say. Before a run, check which build is
 served: the popup build answers a non-zero count.
@@ -92,32 +90,6 @@ are `https://powch-sdktest.descix.net/` (the app host) and `https://descix.net/`
 rpID: `powch.descix.net` on every mode-A surface, including `localhost`. A passkey made on PROD works
 on all of them.
 
-### B. Platform DEV
-
-Two surfaces run the DEV Powch build:
-
-- **B-serve.** The tester served against the DEV API, from the tester checkout. The flag goes before
-  `serve`, and the workspace file is not changed:
-
-  ```bash
-  npx -y -p @descix/cli@4.2.0 descix --api-url https://dev.descix.net serve -p 5612
-  ```
-
-  Measured banner: `API: https://dev.descix.net [CLI --api-url/--env (DESCIX_API_URL)]`,
-  `Shell: https://dev.descix.net`. Open `https://localhost:5612/`: the DEV shell, with Powch
-  `https://powch.dev.descix.net/` at depth 1 and the tester `https://localhost:5612/p/powch-sdktest/`
-  at depth 1, header `host: shell`. `powch-sdktest` is registered on PROD only, so app-scoped calls
-  (Chat, Device login) on this surface have not yet been measured.
-
-  The platform gateway on `:5599` serves only the repos in `env.gateway.appRepos`, and the tester is
-  not among them. Listing it there would take `descix config gateway add-repo ../powch-sdktest`. That
-  path has not yet been measured.
-- **B-store.** `https://dev.descix.net/`: the DEV store with the Powch sidebar. The Playwright
-  matrices and the CEO's DEV run ran on this surface. DEV app hosts have no edge
-  certificate, so DEV has no app-host surface.
-
-rpID: `powch.dev.descix.net`. A DEV passkey is not a PROD passkey.
-
 ### C. Fully local
 
 The commands are those of the platform local dev mode runbook
@@ -166,8 +138,8 @@ screens on this mode wait for the gateway to answer the binding on the request's
 
 ## 3. The four steps every cell runs
 
-Every surface starts the same way. Measured on A (`https://localhost:5611/`) and B-serve
-(`https://localhost:5612/`) in Playwright Chromium and WebKit:
+Every surface starts the same way. Measured 2026-10-22 on A (`https://localhost:5611/`) and on a
+serve surface against the former cloud DEV (`https://localhost:5612/`) in Playwright Chromium and WebKit:
 
 1. The top bar reads "DeSciX - Limited Preview Release" with "SIGN IN". Click **SIGN IN**.
 2. The Powch sidebar shows "Powch 1Touch for DeSciX" and two buttons: "RETURNING USER" ("Sign in
@@ -184,7 +156,7 @@ The four steps:
   you are signed in here on localhost. / Finish creating your account in the Powch window. This
   panel continues when it is done. / OPEN THE POWCH WINDOW AGAIN / BACK". The text names the host:
   "localhost" under serve. The popup opens at
-  `https://powch.dev.descix.net/` with the query `powch_create` (a fresh 32-hex-digit nonce),
+  the framed Powch origin with the query `powch_create` (a fresh 32-hex-digit nonce),
   `powch_host=https%3A%2F%2Flocalhost%3A5612` and `powch_purpose=Sign+in+to+DeSciX`, and reads "Create your Powch account / Create your passkey here. When your account is ready, this
   window closes and you are signed in on localhost. / CREATE YOUR PASSKEY / CANCEL". Click CREATE YOUR
   PASSKEY and approve. PASS: the popup closes, and the sidebar and the shell sign in with no further
@@ -195,13 +167,13 @@ The four steps:
   click SIGN IN. The sidebar reads "powch-sdktest.descix.net is a DeSciX site and is asking to use
   your Powch sign-in. / You are already signed in to Powch, so no passkey is needed to share it.",
   with "Deny", "Share sign-in with powch-sdktest.descix.net" and "Unlock with passkey instead". The
-  three strings are in both the PROD and DEV Powch bundles; the host name is the host's own. Click
+  three strings are in the PROD Powch bundle; the host name is the host's own. Click
   "Share sign-in with powch-sdktest.descix.net". PASS: no passkey prompt, and the avatar shows.
   One-click sharing is for first-party hosts only (frame model §4, `powch_first_party_host` under
   the env's `SITE_DOMAIN`). `localhost` is not first-party, so on a serve surface this step is a
   passkey tap, not the one-click approval.
 - **Sign out.** Open the avatar menu and click **Logout** (the shell's user menu; present in the PROD
-  and DEV shell bundles). PASS: the top bar shows "SIGN IN" again, and a Returning sign-in signs in
+  shell bundle). PASS: the top bar shows "SIGN IN" again, and a Returning sign-in signs in
   again.
 
 ## 4. The matrix
@@ -222,16 +194,6 @@ by a person only.
 | Share click | expected PASS on `https://powch-sdktest.descix.net/` after a sign-in on `https://descix.net/`. Not yet measured | same | same |
 | Sign out | expected PASS (§3). Not yet measured on PROD | same | same |
 
-### B. DEV: `https://localhost:5612/` (B-serve), `https://dev.descix.net/` (B-store)
-
-| Step | Desktop Chromium | Desktop Safari | iPhone |
-|---|---|---|---|
-| Returning sign-in | B-store: PASS by the CEO on the build before the popup, `index-Bnm60V16.js`, 2026-10-22 ~18:05Z: "The login process worked on both mobile and desktop safari and desktop Chrome." Current build `index-BcC9gy3g.js`: not yet measured. B-serve: not yet measured | same as Chromium | same as Chromium |
-| New account | Popup, measured by Playwright with and without a CDP virtual authenticator: B-serve and B-store (opens within 98–717 ms, and the frame makes no `navigator.credentials.create` call). Sidebar and popup texts as §3. Finishing (the popup closes and the sidebar and shell sign in, no reload): not yet measured | Popup, measured by Playwright WebKit on B-serve and on B-store. "Your browser refused the passkey request", "did not complete" and "This browser does not let" are absent before and during the popup. Finishing: not yet measured | expected the same as Safari. Not yet measured on the current build |
-| New account, popup closed early | B-store, Playwright, measured: "The Powch window closed before your account was created. / OPEN THE POWCH WINDOW AGAIN / BACK" | same, WebKit | not yet measured |
-| Share click | not yet measured. B-serve gives the passkey tap (`localhost` is not first-party); B-store needs a second DEV host, and DEV app hosts have no edge certificate. No row yet | same | same |
-| Sign out | expected PASS (§3). Not yet measured on DEV | same | same |
-
 ### C. Fully local: `https://localhost:5599/`, store `https://localhost:5174/`, Powch at `env.powchUrl`
 
 | Step | Desktop Chromium | Desktop Safari | iPhone |
@@ -250,7 +212,7 @@ by a person only.
 
 A cell counts only once its negative control has been shown to fail:
 
-- **Popup routing.** Open Powch top-level (`https://powch.dev.descix.net/`) and click New account.
+- **Popup routing.** Open Powch top-level (the mode's Powch origin, on a popup build) and click New account.
   The popup must not open, and create() runs in place. Measured with Chromium and WebKit, red
   ×4: `page.waitForEvent: Timeout 15000ms exceeded while waiting for event "popup"`.
 - **Sign-in with no credential.** Returning with no passkey must fail visibly, with Powch's own

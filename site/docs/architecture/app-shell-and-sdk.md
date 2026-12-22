@@ -87,7 +87,7 @@ The primary development entry point is `descix serve`.
 *   **Gateway:** `descix serve` acts as the reverse proxy and discovery server. Its port resolves `--port` > `env.gateway.port` > built-in `5173` and is printed with its source at startup.
 *   **Shell:** the gateway root `/` proxies to the deployed shell at the API origin whenever the API origin is remote (`https://descix.net` on PROD), unless `--site-url` or `env.siteUrl` names another origin. A local shell is served only when the API origin is itself local and `env.gateway.shell` names the shell repo, whose own workspace carries `site.port`.
 *   **App:** the shell reads `/__descix/app-binding.json` from the gateway, boots the bound app standalone and frames it same-origin at `/p/{appId}`.
-*   **Powch:** a cross-origin frame of the shell. A deployed shell frames the Powch URL compiled into its bundle (`https://powch.descix.net/` in the PROD bundle, `https://powch.dev.descix.net/` in the DEV bundle); `env.powchUrl` takes effect only in a shell the gateway builds locally.
+*   **Powch:** a cross-origin frame of the shell. A deployed shell frames the Powch URL compiled into its bundle (`https://powch.descix.net/` in the PROD bundle); `env.powchUrl` takes effect only in a shell the gateway builds locally.
 
 **Routing:**
 *   `/` -> the shell origin above.

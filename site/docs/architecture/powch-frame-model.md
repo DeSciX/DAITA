@@ -74,12 +74,12 @@ once its own `window.DeSciX` exists (shellInitGate.js:23-28; PowchAppProvider.js
 ```
 [top]  https://localhost:<port>/                 '/' proxied to the DEPLOYED shell (app-sdk dev/gateway.js:83-90);
   │    siteUrl = apiUrl when the API is remote (dev/resolveGatewayTargets.js:176-179): https://descix.net on an app-lane
-  │    workspace, https://dev.descix.net on the platform gateway workspace; the binding comes from the gateway (gateway.js:200;
+  │    workspace (the platform gateway workspace's API is local, so its shell is the local one); the binding comes from the gateway (gateway.js:200;
   │    serveBinding.js:174-179); the tree is Case 2's
   ├─ iframe   src https://localhost:<port>/p/<appId>      SAME ORIGIN; the app's site/ served by the gateway (workspaceProducts.js:33-45)
   └─ iframe   src the Powch URL BAKED INTO the deployed shell bundle                 CROSS ORIGIN and CROSS SITE (localhost vs *.descix.net)
        the gateway's __POWCH_APP_URL__ define never reaches a proxied bundle (gateway.js:44-46), so env.powchUrl has no effect here;
-       the DEV bundle carries https://powch.dev.descix.net/, the PROD bundle https://powch.descix.net/ (measured)
+       the PROD bundle carries https://powch.descix.net/ (measured)
 ```
 
 `<port>` is `env.gateway.port` (5599 on the platform gateway workspace) or the built-in 5173 on an app-lane workspace.
@@ -139,15 +139,13 @@ so since Powch moved to its own host (Cloud `46efa80`, 2026-03-15); Powch shows 
 | Mode | Who | Shell document | API | Powch document | rpID | Set by |
 |---|---|---|---|---|---|---|
 | **A. App lane, PROD** | an outside developer; the tester `powch-sdktest` | `descix serve`: the deployed PROD shell proxied at `https://localhost:5173/`; deployed: `<appid>.descix.net` | PROD (`env.apiUrl` from `descix config init --env prod`) | deployed `powch.descix.net` | `powch.descix.net` | published `@descix/cli` + `@descix/app-sdk`; `.descix/workspace.json` written by the CLI only |
-| **B. Platform DEV via serve** | a platform developer | the deployed DEV shell proxied at `https://localhost:5599/` | DEV (`env.apiUrl`) | deployed `powch.dev.descix.net` (`env.powchUrl` is ignored: §2 Case 4) | `powch.dev.descix.net` | the platform gateway workspace: `env.gateway.{shell,appRepos,port}`, `config set-env`, `set-dev-certs` |
-| **C. Platform fully local** | a platform developer | the local shell dev server `:5174` + the gateway `:5599` | local Cloud `:4000` via `descix --api-url https://localhost:4000 serve` (the flag before `serve`; no verb persists a local URL with environment DEV) | local Powch site `:5175` + microservice `:3003` | `localhost` | `local-platform-dev-mode-runbook.md`; `env.powchUrl` = `https://localhost:5175` takes effect only here (the shell is local); `GOOGLE_CLOUD_PROJECT` on both microservices; `descix dev-certs check` |
-| **D. Tunnel (a phone against C)** | a platform developer + a phone | `https://dev-local.descix.net/` → gateway `:5599` | local or DEV | `https://powch-local.descix.net/` → `:5175` | `powch-local.descix.net` | the `descix-local` tunnel ingress; the edge Worker must not claim those two hosts (route exclusions) and `powch-local` needs its DNS route; `env.powchUrl = https://powch-local.descix.net` |
+| **C. Platform fully local** | a platform developer | the local shell dev server `:5174` + the gateway `:5599` | local Cloud `:4000`: the workspace's `env.apiUrl` (`descix --env dev config init --url https://localhost:4000`), or `descix --api-url https://localhost:4000 serve` for one run | local Powch site `:5175` + microservice `:3003` | `localhost` | `local-platform-dev-mode-runbook.md`; `env.powchUrl` = `https://localhost:5175` takes effect only here (the shell is local); `GOOGLE_CLOUD_PROJECT` on both microservices; `descix dev-certs check` |
+| **D. Tunnel (a phone against C)** | a platform developer + a phone | `https://dev-local.descix.net/` → gateway `:5599` | local | `https://powch-local.descix.net/` → `:5175` | `powch-local.descix.net` | the `descix-local` tunnel ingress; the edge Worker must not claim those two hosts (route exclusions) and `powch-local` needs its DNS route; `env.powchUrl = https://powch-local.descix.net` |
 
 Facts that decide a mode: WebAuthn needs a secure context and an rpID that is a registrable domain, never an IP; the
 dev certificates cover `localhost`, `127.0.0.1` and `::1` only; a phone therefore reaches a local Powch only by a real
 hostname with a trusted certificate (D). Mode C is runnable only once the two site dev servers read the v3 workspace.
-Hand-editing `workspace.json` is not a mode: every field above has a CLI verb, and
-the one missing verb (a persisted local `apiUrl`) is the `--api-url` flag until `descix config set-api-url` exists.
+Hand-editing `workspace.json` is not a mode: every field above has a CLI verb.
 
 ## 7. The verification matrix
 

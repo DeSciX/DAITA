@@ -1839,7 +1839,7 @@ npx -y -p @descix/cli@5.1.0 descix app media-upload -a <app_id> -f cover.png --p
   goes up as `application/octet-stream`.
 - **URL.** Use the `public_url` the receipt prints, `https://<app_id>.descix.net/assets/<path>`.
   The same file is also served in path form on any host of the environment:
-  `https://descix.net/prod/<app_id>/assets/<path>` (on DEV, `https://dev.descix.net/dev/<app_id>/assets/<path>`).
+  `https://descix.net/prod/<app_id>/assets/<path>`.
   A bare `/assets/<path>` resolves against the host's own app: on another app's host it is a 404,
   and on `descix.net`, which is `daita`'s host, it answers with `daita`'s media. Responses carry
   `access-control-allow-origin: *`, so your pages framed by the store shell at

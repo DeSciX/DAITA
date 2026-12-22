@@ -47,7 +47,7 @@ it; the gateway serves `/__descix/app-binding.json` only at the root.
 `descix serve` binds **exactly one app per session** and never resolves to a store binding.
 **The store lives elsewhere:** locally it is the platform shell's own dev server
 (`env.app.site.port` in the shell repo's own workspace), which serves no app-binding and therefore boots as the store; deployed
-it is the platform origin (`dev.descix.net`, `descix.net`). A catalogue or listing defect is
+it is the platform origin (`descix.net`). A catalogue or listing defect is
 debugged there — never through `descix serve`, which has no view that could show it.
 
 - **Default:** cwd detection — the app whose repo root contains your current directory, longest

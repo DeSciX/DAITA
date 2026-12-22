@@ -178,7 +178,7 @@ The DeSciX CLI publishes content with one verb per plane. Each command resolves 
 |--------|-------------|
 | `-c, --community <id>` | Community ID (inferred if single) |
 | `-a, --app <id>` | App ID (inferred if single) |
-| `-k, --kb <id>` | KB name (default: General) |
+| `-k, --kb <id>` | KB name. Where it is optional, the command's help says what an omitted `-k` acts on; `descix chat` and `descix app sync-assets` send none and the server uses the app's default KB |
 | `-v, --verbose` | Show detailed output |
 
 ### Setup Command
@@ -307,11 +307,17 @@ gcloud auth application-default login \
 
 ### Backend Authentication
 
-CLI authenticates to backend via device login:
+CLI authenticates to backend via device login, then keeps its session alive from an OAuth login with no browser and no wallet signature:
 1. `descix login` opens browser
 2. User authenticates via Powch
-3. CLI receives session token
-4. Token stored in `.descix/wallet.json`
+3. CLI receives a session token and an OAuth login (access token + rotating refresh token)
+4. Both are stored in `.descix/wallet.json` under `credentials[<origin>]` (see "One login per environment" below)
+5. A session lasts at most one hour once renewed. Before a request, or after a 401, the CLI refreshes the OAuth access token if it is stale and exchanges it for a new session (`exchange_oauth_for_session`); the session's end is the platform's `expires_at`, stored in the wallet file
+6. Two CLI processes sharing one `wallet.json` take turns through a lock file next to it (a refresh token is single-use)
+7. When the login can no longer renew (revoked, expired, or minted before session renewal existed), the CLI says why and tells you to run `descix login`. It never starts a login or opens a browser by itself, interactive or headless
+8. `descix reconnect` renews the session now; `descix logout` revokes the OAuth login of the current environment only and removes only that environment's login
+
+**One login per environment.** `.descix/wallet.json` holds one block per API origin under `credentials`, each with its own wallet identity (address, signature if that login was issued one, community and token), session and OAuth chain. A command uses the block of the origin it resolved (`--env`, `--api-url`, `DESCIX_API_URL`, `workspace.json`); no token of one environment is ever sent to another. An environment with no login fails with the exact command (`descix login --env prod`, or `--api-url <origin>`). `descix login --env prod` adds the PROD login next to DEV's. **Upgrading from a CLI older than 6.0.** 6.0 never adopts a login an older CLI wrote: a `wallet.json` with no `credentials` map holds no login for any environment, the CLI says it was written by an older CLI, and nothing in the file is changed until you run `descix login --env <env>` once per environment. (Sharing a login would make the two CLIs share one rotating refresh token, and the platform revokes the whole chain when a spent token is presented.) An older CLI cannot read a 6.0 wallet and answers "Authentication required". Rules: do not run an older CLI's `descix login` or `descix logout` against a 6.0 wallet (login rewrites the file and wipes every environment's login without revoking anything; logout deletes the whole file and revokes nothing); stop older long-running processes (stdio MCP servers) when you upgrade; do not share one `wallet.json` between 6.x and older CLIs, symlinks included. A 6.0 login over an older wallet replaces the older login and says so, keeping the older file whole as `wallet.json.pre-6.0-<ms>` (mode 600; its signature is not carried into the new login). An older CLI still running keeps its login in memory until it restarts, cannot save to the file, then answers "Authentication required"; its login chain is not revoked by this command and expires on its own.
 
 ---
 

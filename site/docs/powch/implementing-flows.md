@@ -40,7 +40,7 @@ Flow controllers receive a `context` object from FlowRunner:
 | Method | Purpose |
 |--------|---------|
 | `dispatchFlow(FlowClass, options)` | Start a nested (sub-) flow; parent resumes on resolve |
-| `signWithSession(message, address)` | Sign using session/keychain |
+| `signWithSession(message, address)` | Sign with the chip holding `address` (`flows/signSession.js`); for a flow that already showed a screen (the wallet-connect proof). Not a host command |
 | `completeRequestInternal(result)` | Complete host request (auth, sign) |
 | `isVaultUnlocked` | Whether vault is unlocked |
 | `wallet` | Current wallet projection |
@@ -126,6 +126,7 @@ Define a script with `initial` and `states`. Each state is either:
 
 ```javascript
 import { BaseFlowController } from './BaseFlowController.js';
+import { userCancelled } from './userCancelled.js';
 
 export class MyFlowController extends BaseFlowController {
   constructor(props, context) {
@@ -139,7 +140,7 @@ export class MyFlowController extends BaseFlowController {
           props: (ctrl) => ({ message: ctrl.props.message }),
           on: {
             SUBMIT: 'HANDLE_SUBMIT',
-            CANCEL: (ctrl) => ctrl.reject(new Error('Cancelled')),
+            CANCEL: (ctrl) => ctrl.reject(userCancelled('User cancelled my flow')),
           }
         },
         HANDLE_SUBMIT: {
@@ -154,6 +155,12 @@ export class MyFlowController extends BaseFlowController {
   }
 }
 ```
+
+A cancellation is made only by `flows/userCancelled.js` (`userCancelled()`, code `USER_CANCELLED`); a dialog's Cancel and close buttons end the flow with `cancelActiveFlow()`. A surface that shows a flow's failure uses `flowFailureText(err, fallback)`, which shows nothing for a cancellation. Never compare an error's message text.
+
+Every non-UI step is an action: once started it runs to its real outcome. While one runs (`BaseFlowController.actionInFlight`), the screen on show is re-published with `inFlight: true` and says the step is in progress, and `cancelActiveFlow()` refuses (returns false) instead of making a cancellation. The dialog's close (X, Esc, backdrop, a view's Cancel) then HIDES it: `flows/flowDialog.js` owns close, hide (the panel's close), reopen (`showActiveFlow()` in the Powch context, the host's `POWCH_OPEN`) and the rule that a hidden flow's screens stay hidden until reopened. Starting a new top-level flow while an action is in flight is refused with `FLOW_STILL_RUNNING`, naming the running flow by its `script.title`, and the running flow is shown again. A flow class with `static exclusiveDialog = true` (SignFlowController) is also refused while any flow is open and not hidden, and nothing replaces it while it is open and not hidden. Every flow script declares `title`.
+
+A flow with no screen (the holdings refresh) runs with `runBackgroundFlow()`: beside the open flow, never ending it. Every holdings refresh goes through the provider's one refresh (`refreshHoldings()` in the Powch context, `ctx.refreshHoldings()` in a flow; `flows/holdingsRefresh.js` joins a running refresh only for the same account, `PowchData.holdingsOwner`); a Send form's "Refresh balances" is `flows/refreshBalances.js`.
 
 ### Step 2: Add the View to ViewRegistry
 

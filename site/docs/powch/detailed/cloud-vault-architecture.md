@@ -93,10 +93,42 @@ Flows and views do not change; only the implementation behind `SyncManager.readW
 ### 3.3 Save (Write Path)
 
 - **saveCard:** Flow calls `PowchData.saveCards(cards, options)` from the vault-save tap step (vaultSaveStep.js).
-- **SyncManager.writeToEnclave(vault, credentialId)** behavior:
+- **SyncManager.sealWithCeremony(vault, credentialId, options, attempt)** behavior:
   1. WebAuthn get with PRF only. Derive CloudKey from prfOutput and credentialId.
-  2. Encrypt vault with CloudKey for cloud.
-  3. Upload encrypted vault to backend (`powch_vault_put`).
+  2. Encrypt vault with CloudKey for cloud; return it.
+- **PowchData._putVault(encrypted, save)** (the one `powch_vault_put` caller) puts it with the revision of the save's
+  base (3.4). Memory takes the new vault and revision only after the put answered.
+
+### 3.4 Vault revision (compare-and-set)
+
+The service's vault store (the one owner of PowchVaults and of its field list `VAULT_DOC_FIELDS`:
+`encryptedBlob`, `revision`, `write_id`, `updatedAt`) stores an integer counter `revision` and a random `write_id`,
+new on every write. `powch_vault_get` answers `{ cloudVault, revision }`, the revision on the wire being `'none'` when
+no vault is stored, `'0'` for a doc with neither field (written before revisions, or overwritten by an older service
+revision, whose `.set()` drops both), else `'<counter>:<write_id>'`. `powch_vault_put` takes `revision` (the one this
+vault was made from) and, in one transaction, writes only when it is exactly the stored one (string equality), storing
+the next counter and a new write_id and answering the new revision; otherwise it answers 409 `VAULT_REVISION_CONFLICT`
+and writes nothing. A put with no revision (the client before revisions) is written unconditionally and logged
+`VAULT_PUT_UNCONDITIONAL` only while the per-env config `POWCH_VAULT_PUT_UNCONDITIONAL` is true; while false it
+answers 428 `VAULT_REVISION_REQUIRED`. A store failure answers 500 `POWCH_INTERNAL` (outcome unknown). The write_id
+keeps an older service's overwrite from making a held revision current again; the one case it cannot see is a client
+that read `'0'` and an older service's write in between, which closes when no older service revision serves traffic.
+
+The client (its vault-revision module and `PowchData`) holds the vault and its revision as ONE module-private
+pair (nothing outside the module can set it; `_commit`'s `heldVault` is its writer after an await) and treats the
+revision as an opaque token. A save (`_beginVaultSave`) takes that pair as its base when it starts, before its
+ceremony, and its put presents the base's revision. At most one save of the held vault is in progress: a second is
+refused at once, before its ceremony, with "A save is already in progress; wait for it to finish."
+(`VAULT_SAVE_IN_PROGRESS`); the marker ends on every exit, and a lock ends it too. A put answered with a 4xx wrote
+nothing and memory stays; Cloud's refusal of `revision` as an unknown parameter (a Cloud instance still holding the
+manifest from before revisions: 400 `INVALID_PARAMS`, `data.unknown_parameters` naming it) ends the save with "Powch is
+being updated; try again in a minute." (`VAULT_PLATFORM_NOT_READY`), no lock, and a New account keeps its CloudKey so
+the ToS step can be repeated. A stale revision, or a put whose effect is unknown (no answer, `NETWORK_TIMEOUT`, any
+5xx, an answer with no revision), LOCKS the vault, ends the save with `VAULT_SAVE_UNCONFIRMED`, and the lock screen says
+once: "Your wallet was locked because a save could not be confirmed. Sign in again to see its current state." A lock
+while a save is still in its passkey ceremony (nothing sent) is a plain lock with no notice. It never retries by
+overwriting. A sign-in or New account started while a vault is held locks it first (`PowchData.beginAttempt`), so a
+vault whose save the new attempt cut off is never left usable.
 
 Tier 1 fields are still encrypted with PRF-derived key inside the vault before the whole vault is encrypted with CloudKey; that logic stays in vaultOps/card layer.
 
@@ -108,7 +140,7 @@ Tier 1 fields are still encrypted with PRF-derived key inside the vault before t
 
 - **Intent:** the user keeps the 24 words (`cloudKeyToMnemonic`, Powch's encoding: not a standard wallet seed) and the master private key as hex, which any EVM wallet imports to reach the master address's funds (funds-only recovery: the account, vault and credits stay with the lost passkey).
 - **Implementation:** client-core `recoverySheetFromCloudKey(cloudKey)`. Right after create, `PowchData.heldWalletSheet()` reads the CloudKey this document holds (no tap); later, `PowchData.printWalletSheet(options)` runs a biometric ceremony (its first await, on the tap) via `getPrfForExport(options)`.
-- **Placement:** AuthFlow `PRINT_WALLET` after the passkey is created and before the email step (mandatory), and at sign-in when the account has no `recovery_confirmed_at`; "Print my wallet" (`PrintWalletFlowController`) in Portfolio, the menu and Wallet Manager. A print stylesheet prints the sheet alone; no Copy button. Never rendered in a frame under a host page: from the Powch panel on a site, the demand and "Print my wallet" run in the top-level Powch window (`PRINT_WALLET_AT_TOP_LEVEL`, `PowchData.unlockForWalletSheet` there).
+- **Placement:** AuthFlow `PRINT_WALLET` after the passkey is created and before the email step (mandatory), and at sign-in when the account has no `recovery_confirmed_at`; "Print my wallet" (`PrintWalletFlowController`) in Portfolio, the menu and Wallet Manager. A print stylesheet prints the sheet alone; no Copy button. Never rendered in a frame under a host page: from the Powch panel on a site, the demand and "Print my wallet" run in the top-level Powch window (`PRINT_WALLET_AT_TOP_LEVEL`; the sign-in there is `PowchData.unlockForOpenerWalletSheet`, bound to the account the panel holds, `powch_account` in the request). Powch loaded at the top level whose vault locked on the sheet signs in with `PowchData.unlockForWalletSheet`, bound to its own held account.
 
 ### 4.2 Deauthorization (Stolen Device)
 
@@ -125,7 +157,7 @@ Tier 1 fields are still encrypted with PRF-derived key inside the vault before t
 | File | Change | Encapsulation |
 |------|--------|----------------|
 | **vaultOps.js** | `generateCloudKey()`, `encryptVaultForCloud(vaultBlob, cloudKey)`, `decryptVaultFromCloud(encryptedBlob, cloudKey)`, `serializeKeyObject(keyObject)`, `parseKeyObject(bytes)` for Key Object. Tier 1 helpers (`encryptPrivateKey`, `decryptPrivateKey`) unchanged. Legacy `encryptBlobForStorage`/`decryptBlobFromStorage` removed. | Pure crypto and serialization only; no network, no WebAuthn. |
-| **PowchData.js** | **SyncManager:** Implement Key Object + cloud path: In `readWithOptions()`, after largeBlob read, detect format (Key Object vs legacy). If Key Object: call CeremonyProvider to fetch vault (e.g. `fetchVault()`), decrypt with CloudKey, return blob. If legacy: decrypt with PRF as today. In `writeToEnclave()`, encrypt vault with CloudKey (from in-memory or from a read), call CeremonyProvider to put vault (e.g. `putVault(encrypted)`), optionally write Key Object to largeBlob if needed. Add **SyncManager** method `bootstrapCloudVault()` or equivalent: generate CloudKey, build Key Object, write to largeBlob, create empty vault, encrypt for cloud, call provider.putVault. **PowchData** may expose `createPasskeyAndBootstrapCloud()` that calls createCredential() then sync.bootstrapCloudVault() so the flow has a single “new user” entry point; internal state (e.g. CloudKey) stays inside SyncManager or a closure used only for that session until written to largeBlob. | SyncManager remains the only place that knows about Key Object and cloud vault; PowchData public API stays unlock/createPasskeyBlob/saveCard (+ optional bootstrap method). Flows still never touch SyncManager. |
+| **PowchData.js** | **SyncManager:** Implement Key Object + cloud path: In `readWithOptions()`, after largeBlob read, detect format (Key Object vs legacy). If Key Object: call CeremonyProvider to fetch vault (e.g. `fetchVault()`), decrypt with CloudKey, return blob. If legacy: decrypt with PRF as today. In `sealWithCeremony()`, encrypt vault with CloudKey (from in-memory or from a read), call CeremonyProvider to put vault (e.g. `putVault(encrypted)`), optionally write Key Object to largeBlob if needed. Add **SyncManager** method `bootstrapCloudVault()` or equivalent: generate CloudKey, build Key Object, write to largeBlob, create empty vault, encrypt for cloud, call provider.putVault. **PowchData** may expose `createPasskeyAndBootstrapCloud()` that calls createCredential() then sync.bootstrapCloudVault() so the flow has a single “new user” entry point; internal state (e.g. CloudKey) stays inside SyncManager or a closure used only for that session until written to largeBlob. | SyncManager remains the only place that knows about Key Object and cloud vault; PowchData public API stays unlock/createPasskeyBlob/saveCard (+ optional bootstrap method). Flows still never touch SyncManager. |
 
 ### 5.2 CeremonyProvider and Network (React / PowchAppProvider)
 
@@ -158,13 +190,13 @@ Tier 1 fields are still encrypted with PRF-derived key inside the vault before t
 - **unlockWithOptions(options)** — uses SyncManager.readWithOptions(options), which may do cloud fetch + CloudKey decrypt.
 - **createPasskeyBlobWithCachedOptions(options, data)** — As-built entry point for new user registration (options prefetched on screen entry). Called by AuthFlowController in CREATE_PASSKEY_BLOB state.
 - **createPasskeyAndBootstrapCloud()** — planned Phase 2. Would combine credential creation with initial vault upload. Implementation delegates to SyncManager.
-- **saveCards(cards, options)** — uses SyncManager.writeToEnclave(vault, credentialId, options), which encrypts with CloudKey and puts to cloud.
+- **saveCards(cards, options)** — SyncManager.sealWithCeremony(vault, credentialId, options, attempt) encrypts with CloudKey; PowchData._putVault puts it with its revision (3.4).
 - **lock()**, **reset()** — unchanged. Clear in-memory CloudKey if ever stored in PowchData (prefer not to; keep CloudKey only in SyncManager or inside read/write paths).
 
 ### 5.6 Key Object Only (No Legacy)
 
 - **SyncManager.readWithOptions():** If passkeyBlob parses as Key Object, use cloud path (fetchVault, decrypt with CloudKey). Otherwise treat as null/empty vault (new user). No legacy full-blob support.
-- **SyncManager.writeToEnclave():** Requires Key Object; throws if missing. Use createPasskeyAndBootstrapCloud for new users.
+- **SyncManager.sealWithCeremony():** Requires Key Object; throws if missing. Use createPasskeyAndBootstrapCloud for new users.
 
 ---
 
@@ -191,7 +223,7 @@ sequenceDiagram
   AuthFlow->>AuthFlow: CHECK_EMAIL_CARD, COLLECT_EMAIL
   User->>AuthFlow: email verified
   AuthFlow->>PowchData: saveCard(emailCard)
-  PowchData->>SyncManager: writeToEnclave(nextVault)
+  PowchData->>SyncManager: sealWithCeremony(nextVault)
   SyncManager->>CeremonyProvider: putVault(cloudVault)
   CeremonyProvider->>Cloud: powch_vault_put
   AuthFlow->>AuthFlow: CONSENT_GATE, FINISH

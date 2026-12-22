@@ -74,10 +74,10 @@ No seed phrases. No separate wallet setup.
 `SyncManager.createCredentialWithCachedOptions(options)` (options prefetched before the New-account tap):
 1. Performs WebAuthn create as the tap's first await
 2. Derives CloudKey and master wallet
-3. Signs DEFAULT_SIGNATURE_MESSAGE with the wallet
-4. Sends attestation + walletAddress + walletSignature to `powch_register_finish`
+3. Signs the platform signature message (`get_wallet_config`) with the wallet, locally
+4. Sends the attestation, and nothing else, to `powch_register_finish`
 
-The backend creates the user, stores the wallet, and returns sessionInfo. After email verification and TOS, the user lands at CONNECTED — no second ceremony.
+The backend creates the user with no wallet and returns sessionInfo. After email verification and ToS acceptance, SUBMIT_TOS registers the wallet with its EIP-191 proof (`register_powch_wallet_address`) and the user lands at CONNECTED — no second ceremony.
 
 **Reference:** [prf-derived-master-wallet.md](./detailed/prf-derived-master-wallet.md)
 
@@ -127,7 +127,7 @@ flowchart TB
     Runner -->|"pre-flight sign-in tap step if required"| data
     Runner --> FC
     FC -->|"unlock / createPasskeyBlob / saveCard"| data
-    data -->|"read / createCredential / writeToEnclave"| SM
+    data -->|"read / createCredential / sealWithCeremony"| SM
     SM -->|"window.DeSciX.call"| Reg
 ```
 
@@ -144,14 +144,14 @@ flowchart TB
 | `beginLoginOptions()` / `beginRegistrationOptions()` / `beginWriteOptions()` | Fetch ceremony options before the tap (powch_login_begin / powch_register_begin / powch_write_wallet_begin). | options with `challengeTtlSeconds` |
 | `readWithOptions(options)` | WebAuthn get + PRF (first await); derive CloudKey; fetch vault via `powch_vault_get`; decrypt. No largeBlob. A `powch_login_finish` reply without `recovery_confirmed_at` is refused. | `{ blob \| null, prfKey, credentialId, recoveryConfirmedAt }` |
 | `createCredentialWithCachedOptions(options, data)` | WebAuthn create (first await); derive CloudKey + master wallet; send to finishRegistration. | `{ prfKey, credentialId, cloudKey, walletAddress }` |
-| `writeToEnclave(vault, credentialId, options)` | WebAuthn get + PRF (first await); derive CloudKey; encrypt; putVault to cloud. | void |
+| `sealWithCeremony(vault, credentialId, options, attempt)` | WebAuthn get + PRF (first await); derive CloudKey; encrypt. The put is `PowchData._putVault` (compare-and-set on the vault revision: detailed/cloud-vault-architecture.md 3.4). | the encrypted vault |
 | `getPrfForExport(options)` | WebAuthn get + PRF (first await) for the wallet sheet. | `{ prfOutput, credentialId }` |
 
 ### CeremonyProvider and Network
 
 SyncManager uses an injected CeremonyProvider. Network calls go through `window.DeSciX.call` (App Shell bridge), not a direct `makeRequest`. The CeremonyProvider includes:
 - `beginLogin()`, `finishLogin(assertion)` — login flow
-- `beginRegistration()`, `createCredential(options)`, `finishRegistration({ attestation, walletAddress, walletSignature })` — registration
+- `beginRegistration()`, `createCredential(options)`, `finishRegistration({ attestation })` — registration
 - `beginWalletWrite()`, `authenticate(options, extOptions)` — write ceremony
 - `fetchVault()`, `putVault(cloudVault)` — cloud vault get/put
 

@@ -19,14 +19,14 @@ Flows are implemented by **headless flow controllers**. When a flow is active, P
 | Flow | Trigger (Host / internal) | Controller | Main states (summary) | Key views |
 |------|----------------------------|------------|------------------------|-----------|
 | Auth | POWCH_LOGIN, POWCH_AUTH | AuthFlowController | CHECK_SESSION → PROMPT_TYPE → TRY_UNLOCK or CREATE_PASSKEY_BLOB → CHECK_EMAIL_CARD → COLLECT_EMAIL or CONSENT_GATE → FINISH | PowchMainView, UnlockFailedView, CollectEmailView, ConsentView |
-| Sign | POWCH_SIGN, POWCH_SIGN_TX, POWCH_SIGN_MESSAGE, POWCH_SIGN_TYPED_DATA | SignFlowController | PREPARE_DATA → REQUIRE_WALLET \| SELECT_WALLET \| SHOW_CONFIRM_UI → EXECUTE_SIGN (vault unlocked by FlowRunner pre-flight) | PowchTransactionFlow (select/confirm), nested WalletConnectFlowController |
+| Sign | POWCH_SIGN, POWCH_SIGN_TX, POWCH_SIGN_MESSAGE, POWCH_SIGN_TYPED_DATA | SignFlowController | PREPARE_DATA → REQUIRE_WALLET \| SELECT_WALLET → ESTIMATE_GAS → CONFIRM_MESSAGE \| SHOW_CONFIRM_UI → EXECUTE_SIGN (vault unlocked by FlowRunner pre-flight) | SignMessageView (message), PowchTransactionFlow (transaction, typed data), nested WalletConnectFlowController |
 | Payment | POWCH_RECEIVE, POWCH_SEND | PaymentFlowController | PREPARE_PAYMENT → SHOW_RECEIVE_UI / SHOW_SEND_UI → DISPLAY_QR or TRIGGER_SIGN → BROADCAST | WalletManagerView, HomeView (QR placeholder), WalletConnectView |
 | Wallet Connect | POWCH_CONNECT_WALLET (or sub-flow from Sign) | WalletConnectFlowController | SHOW_UI ↔ HANDLE_EXISTING_SELECTION / HANDLE_IMPORT / HANDLE_GENERATE → PROCESS_CONFIRMATION (vault unlocked by FlowRunner pre-flight; no ACQUIRE_PRF) | WalletConnectView |
 | Import | POWCH_IMPORT_KEY | ImportFlowController | CHECK_DATA → SHOW_IMPORT_UI \| VAULT_SAVE_PROMPT; SHOW_IMPORT_UI (SUBMIT_PK / SUBMIT_MNEMONIC) → VAULT_SAVE_PROMPT --tap SAVE--> VAULT_SAVE_ON_TAP | ImportWalletView, VaultSavePromptView |
 
 ### Auth
 
-Trigger: **POWCH_LOGIN** or **POWCH_AUTH** (payload: origin, require, purpose, brand, forceLogin). FlowRunner starts **AuthFlowController**. States: CHECK_SESSION, PROMPT_TYPE (Returning / New User), TRY_UNLOCK (PowchData.unlockWithOptions(), entered only from a tap), UNLOCK_FAILED (UnlockFailedView), CREATE_PASSKEY_BLOB (PowchData.createPasskeyBlobWithCachedOptions(), entered only from a tap), CHECK_EMAIL_CARD, COLLECT_EMAIL (CollectEmailView), CONSENT_GATE, SHOW_CONSENT_UI, FINISH. See [flow-controllers.md](../flow-controllers.md#authflowcontroller) and [architecture.md](../architecture.md).
+Trigger: **POWCH_LOGIN** or **POWCH_AUTH** (payload: require, purpose, brand, adminInvite, communityId; `origin` stamped by Powch; other host fields dropped by `core/hostRequestFields.js`). FlowRunner starts **AuthFlowController**. States: CHECK_SESSION, PROMPT_TYPE (Returning / New User), TRY_UNLOCK (PowchData.unlockWithOptions(), entered only from a tap), UNLOCK_FAILED (UnlockFailedView), CREATE_PASSKEY_BLOB (PowchData.createPasskeyBlobWithCachedOptions(), entered only from a tap), CHECK_EMAIL_CARD, COLLECT_EMAIL (CollectEmailView), CONSENT_GATE, SHOW_CONSENT_UI, FINISH. See [flow-controllers.md](../flow-controllers.md#authflowcontroller) and [architecture.md](../architecture.md).
 
 ### Sign
 
@@ -38,7 +38,7 @@ Trigger: **POWCH_RECEIVE** or **POWCH_SEND**. Machine starts **PaymentFlowContro
 
 ### Wallet Connect
 
-Trigger: **POWCH_CONNECT_WALLET** (payload: signatureMessage, startMode, instruction, isRequirement, purpose) or as sub-flow from SignFlowController. FlowRunner unlocks vault if needed, then starts **WalletConnectFlowController**. States: SHOW_UI with events to HANDLE_EXISTING_SELECTION, HANDLE_IMPORT, HANDLE_GENERATE, PROCESS_CONFIRMATION. LOAD_FROM_POWCH stays in SHOW_UI (no ACQUIRE_PRF). See [powch-flow-wallet-connect.md](powch-flow-wallet-connect.md).
+Trigger: **POWCH_CONNECT_WALLET** (payload: startMode, instruction; a host `signatureMessage` is refused HOST_FIELD_REFUSED) or as sub-flow from SignFlowController. FlowRunner unlocks vault if needed, then starts **WalletConnectFlowController**. States: SHOW_UI with events to HANDLE_EXISTING_SELECTION, HANDLE_IMPORT, HANDLE_GENERATE, PROCESS_CONFIRMATION. LOAD_FROM_POWCH stays in SHOW_UI (no ACQUIRE_PRF). See [powch-flow-wallet-connect.md](powch-flow-wallet-connect.md).
 
 ### Import
 

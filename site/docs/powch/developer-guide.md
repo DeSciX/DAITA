@@ -75,7 +75,7 @@ The `request(options)` method routes to either **POWCH_LOGIN** (AuthFlowControll
 | Condition | Route |
 |-----------|-------|
 | `hasRegisterDeSciX` or `requiresIdentity` (require includes `verified_email` or `email`) | POWCH_LOGIN |
-| `isWalletOnly` (signatureMessage, or require includes only wallet-related fields) | POWCH_CONNECT_WALLET |
+| `isWalletOnly` (require includes only wallet-related fields) | POWCH_CONNECT_WALLET (a `signatureMessage` is refused `HOST_FIELD_REFUSED`; use `signMessage`) |
 | Else | POWCH_LOGIN |
 
 **DeSciX sign-in** uses:

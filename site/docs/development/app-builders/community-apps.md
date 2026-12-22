@@ -92,7 +92,7 @@ Each app has at least one knowledge base:
 The typical workflow:
 
 1. **Register Base Folder** (`register_base_folder`)
-   - User shares Drive folder with `dip@descix.net`
+   - User shares the Drive folder with `drive@descix.net` as Editor (the address Drive Settings shows; an unshared folder fails with `DRIVE_NOT_SHARED`)
    - Folder ID stored in user's Firestore document
 
 2. **Create Skeleton App** (`create_skeleton_app`)

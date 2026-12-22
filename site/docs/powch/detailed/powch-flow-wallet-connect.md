@@ -51,5 +51,5 @@ stateDiagram-v2
 ## 4. Background Actions (Non-Visual)
 
 *   **Sign**: In PROCESS_CONFIRMATION, if `signatureMessage` is set and no pendingCard (in-memory key), `context.signWithSession(signatureMessage, selectedAddress)`. If pendingCard has secret, sign locally with ethers.Wallet.
-*   **Save card**: If `pendingCard` is set (new CRYPTO_WALLET), it is saved from the vault-save tap step (VaultSavePromptView; **PowchData.saveCards**, SyncManager.writeToEnclave), whose button waits for the vault-write options.
+*   **Save card**: If `pendingCard` is set (new CRYPTO_WALLET), it is saved from the vault-save tap step (VaultSavePromptView; **PowchData.saveCards**, SyncManager.sealWithCeremony), whose button waits for the vault-write options.
 *   **Resolve payload**: Flow resolves with `{ walletAddress, walletSignature?, onboardingComplete: true }` for the Host or calling flow.

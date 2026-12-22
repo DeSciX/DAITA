@@ -97,7 +97,7 @@ Type-specific schemas (e.g. which keys go in `meta` vs `secret`) are defined in 
 - **Layered storage engine:** Presents a single API; internally uses in-memory vault + Tier3Store and, for Tier 1/2, the enclave as backing store.
 - **PRF key holder:** Holds the derived key in memory only when unlocked; clears it on `lock()` and `reset()`.
 - **Event source:** Emits `PowchAppEvent` and `PowchViewEvent` so the React layer can react without being passed callbacks for every mutation.
-- **Ceremony orchestration:** Delegates enclave read/create/write to `SyncManager` (`readWithOptions()`, `createCredentialWithCachedOptions()`, `writeToEnclave()`, `getPrfForExport()`, each with options fetched before the tap), which uses an injected `CeremonyProvider` so that WebAuthn and network are not hard-coupled inside core. See [architecture.md](./architecture.md).
+- **Ceremony orchestration:** Delegates enclave read/create/write to `SyncManager` (`readWithOptions()`, `createCredentialWithCachedOptions()`, `sealWithCeremony()`, `getPrfForExport()`, each with options fetched before the tap), which uses an injected `CeremonyProvider` so that WebAuthn and network are not hard-coupled inside core. See [architecture.md](./architecture.md).
 
 ### 4.2 Internal State (Static)
 
@@ -115,7 +115,7 @@ No Tier 1/2 plaintext persists in any variable when the vault is locked; `_vault
 ### 4.3 Lifecycle
 
 - **initialize():** Loads `credentialId` from localStorage; sets `_vault` to empty PowchVault and `_tier3` to empty Tier3Store. Does not decrypt anything.
-- **unlockWithOptions(options):** Takes the sign-in options fetched by `beginLoginOptions()` before the tap. Calls SyncManager.readWithOptions(options), whose first await is navigator.credentials.get(); sets credentialId, _prfKey. If blob is non-null: hydrates _vault from blob, loads Tier3Store. If blob is null (new user): sets empty _vault and new Tier3Store. Sets app state to VAULT_UNLOCKED, emits VAULT_UNLOCKED. Timeout is started inside SyncManager.readWithOptions().
+- **unlockWithOptions(options):** Takes the sign-in options fetched by `beginLoginOptions()` before the tap. Calls SyncManager.readWithOptions(options), whose first await is navigator.credentials.get(), bound to the held credentialId when one is held (another passkey is refused `PASSKEY_NOT_THIS_ACCOUNT` before `powch_login_finish`); sets credentialId, _prfKey. If blob is non-null: hydrates _vault from blob, loads Tier3Store. If blob is null (new user): sets empty _vault and new Tier3Store. Sets app state to VAULT_UNLOCKED, emits VAULT_UNLOCKED. Timeout is started inside SyncManager.readWithOptions().
 - **createPasskeyBlobWithCachedOptions(options, data):** Calls SyncManager.createCredentialWithCachedOptions(options) (create() is the first await; options fetched before the tap); sets credentialId, _prfKey, empty _vault and Tier3Store. For new users. Emits VAULT_UNLOCKED.
 - **lock():** Clears `_prfKey`, replaces `_vault` and `_tier3` with empty instances, sets app state to LOCKED, clears timeout, emits VAULT_LOCKED.
 - **reset():** Calls `lock()`, clears `credentialId`, removes `enc_powch_t3` from localStorage, emits LOGOUT.
@@ -124,9 +124,9 @@ No Tier 1/2 plaintext persists in any variable when the vault is locked; `_vault
 
 ## 5. SyncManager and Enclave Operations
 
-- **SyncManager** is owned by PowchData. It exposes **readWithOptions(options)** (WebAuthn get + PRF; derive CloudKey, fetch vault, decrypt; returns `{ blob | null, prfKey, credentialId }`), **createCredentialWithCachedOptions(options)** (WebAuthn create; derives CloudKey from PRF + credentialId), and **writeToEnclave(vault, credentialId, options)** (WebAuthn get + PRF; derive CloudKey, encrypt, putVault). No largeBlob. See [architecture.md](./architecture.md) for full detail.
+- **SyncManager** is owned by PowchData. It exposes **readWithOptions(options)** (WebAuthn get + PRF; derive CloudKey, fetch vault, decrypt; returns `{ blob | null, prfKey, credentialId }`), **createCredentialWithCachedOptions(options)** (WebAuthn create; derives CloudKey from PRF + credentialId), and **sealWithCeremony(vault, credentialId, options, attempt)** (WebAuthn get + PRF; derive CloudKey, encrypt; `PowchData._putVault` puts it as a compare-and-set on the vault revision, detailed/cloud-vault-architecture.md 3.4). No largeBlob. See [architecture.md](./architecture.md) for full detail.
 - **CeremonyProvider** is injected by the host (e.g. PowchAppProvider) and provides beginLogin, finishLogin, authenticate (read); beginRegistration, createCredential, finishRegistration (create); beginWalletWrite, authenticate (write).
-- **Vault timeout:** SyncManager starts or resets the timer at the end of readWithOptions(), createCredentialWithCachedOptions(), and writeToEnclave(). When the timer fires, it calls `PowchData.lock()`, the one emitter of VAULT_LOCKED. Default 15 minutes (configurable in code). A vault lock is not a sign-out: the App Shell's session (`AppData.sessionInfo`) stays until the token itself is refused (a 401) or the user logs out; a 401 locks the vault through `registerSessionExpiryCallback`.
+- **Vault timeout:** SyncManager starts or resets the timer at the end of readWithOptions(), createCredentialWithCachedOptions(), and sealWithCeremony(). When the timer fires, it calls `PowchData.lock()`, the one emitter of VAULT_LOCKED. Default 15 minutes (configurable in code). A vault lock is not a sign-out: the App Shell's session (`AppData.sessionInfo`) stays until the token itself is refused (a 401) or the user logs out; a 401 locks the vault through `registerSessionExpiryCallback`.
 
 ---
 
@@ -151,7 +151,7 @@ Nothing else sensitive is written to localStorage or sessionStorage. In-memory s
 - **Resolve and signing (use cached `_prfKey` when vault unlocked):** `resolveAddress(address)` returns `{ walletId: cardId, keyIndex }` or null; `signTransaction(cardId, txData, makeRequest)`, `signMessage(cardId, message, makeRequest)`, `signTypedData(cardId, domain, types, value, makeRequest)`.
 - **Accessors:** `credentialId`, `isUnlocked`, `hasCredential`, `email`, `displayAddress`, `isAuthenticated`, `selectedWalletId`, `appState`, etc.
 - **Site consent (Tier 3):** `getSites(origin?)`, `getSiteSettings(origin)`, `setSiteSettings(origin, settings)`, `removeSite(origin)`, `clearStoredSession(origin)`.
-- **Holdings (CRYPTO_ASSET cards in Tier3):** `getHoldingsCards()`, `holdingsLoading`, `holdingsError`, `setHoldingsLoading()`, `setHoldingsError()`, `completeHoldingsRefresh()`, `refreshHoldings()`; events `HOLDINGS_REFRESH_REQUESTED`, `HOLDINGS_UPDATED`, `HOLDINGS_ERROR`.
+- **Holdings (CRYPTO_ASSET cards in Tier3):** the saved copy is the one source of what each card holds; Portfolio (`holdingsByCard`) and the Send pickers (`transferAssetRows`) both derive from it (client-core `logic/Holdings.js`). `getHoldingsCards()`, `replaceHoldingsCards()` (a refresh swaps the whole set at once; a card whose read failed keeps its saved rows), `holdingsLoading`, `holdingsError`, `holdingsFailures`, `setHoldingsLoading()`, `setHoldingsError()`, `completeHoldingsRefresh()`, `refreshHoldings()`; events `HOLDINGS_REFRESH_REQUESTED`, `HOLDINGS_UPDATED`, `HOLDINGS_ERROR` (on these and on vault lock/unlock the provider re-reads an open flow's screen).
 - **Events:** `emitAppEvent(type, payload)`, `emitViewEvent(type, payload)`; `appEvent`, `viewEvent` read by the provider.
 
 ---

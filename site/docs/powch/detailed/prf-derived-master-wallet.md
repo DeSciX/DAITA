@@ -66,9 +66,9 @@ No additional derivation. The wallet address is `wallet.address`; signing uses `
 3. Derive CloudKey from PRF + credentialId
 4. Create wallet: `new ethers.Wallet(ethers.hexlify(cloudKey))`
 5. If `signatureMessage` provided: sign with wallet
-6. Call `finishRegistration({ attestation, walletAddress, walletSignature })`
+6. Call `finishRegistration({ attestation })` and return the wallet pair to the caller
 
-The CeremonyProvider's `finishRegistration` invokes `powch_register_finish` on the backend. The backend receives wallet params **atomically** with the attestation; no second ceremony.
+The CeremonyProvider's `finishRegistration` invokes `powch_register_finish` on the backend. The wallet pair never travels on it (the server refuses `walletAddress`/`walletSignature` there): AuthFlowController SUBMIT_TOS registers it after the ToS with `register_powch_wallet_address`, which stores it only when the EIP-191 signature recovers to the address (microservice `walletProof.js`). No second ceremony.
 
 ### Backend: NOT_AUTHENTICATED
 
@@ -76,13 +76,12 @@ The CeremonyProvider's `finishRegistration` invokes `powch_register_finish` on t
 
 - Refuses a passkey that reported no PRF (server-core `assertRegistrationHasPrf`: neither `prf.enabled === true` nor a PRF output) with `PrfRequiredError`, before verifying the attestation: no User document, no session
 - Verifies attestation (zero-knowledge)
-- Get-or-creates User by credentialId
-- Stores wallet_address and signature on the user document
+- Get-or-creates User by credentialId, with no wallet
 - Creates session → `sessionInfo` with status `NOT_AUTHENTICATED`
 
 ### createPasskeyBlobWithCachedOptions (DeSciX Flow)
 
-`PowchData.createPasskeyBlobWithCachedOptions(options, { getSignatureMessage, deferWalletRegistration })`:
+`PowchData.createPasskeyBlobWithCachedOptions(options, { getSignatureMessage })`:
 
 - Calls `SyncManager.createCredentialWithCachedOptions(options, registrationData)` with options prefetched before the tap
 - Stores `_cloudKey`, `_prfKey`, empty vault
@@ -107,7 +106,7 @@ Before the passkey sheet, the create screen (CreateOnPowchView, at the top level
 
 ### Sign-in, vault write and the wallet sheet with no PRF output
 
-Every get() that needs the wallet key (SyncManager `readWithOptions`, `writeToEnclave`, `getPrfForExport`) reads the output with `registrationPrf.assertionPrfOutput`, before `powch_login_finish`. No `results.first` throws `PasskeyNoWalletKeyError`: no session is issued, and the screen shows "This passkey's provider returned no wallet key material. Sign in with the passkey you created with a backed-up provider, or create a new account." (UnlockFailedView titles it "This passkey cannot unlock a wallet"). This is what a passkey registered before the registration PRF gate in a provider without PRF (Chrome on Mac) meets at sign-in.
+Every get() that needs the wallet key (SyncManager `readWithOptions`, `sealWithCeremony`, `getPrfForExport`) reads the output with `registrationPrf.assertionPrfOutput`, before `powch_login_finish`. No `results.first` throws `PasskeyNoWalletKeyError`: no session is issued, and the screen shows "This passkey's provider returned no wallet key material. Sign in with the passkey you created with a backed-up provider, or create a new account." (UnlockFailedView titles it "This passkey cannot unlock a wallet"). This is what a passkey registered before the registration PRF gate in a provider without PRF (Chrome on Mac) meets at sign-in.
 
 ---
 
