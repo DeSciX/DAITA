@@ -10,7 +10,7 @@ This section documents the DeSciX platform architecture as built.
 
 ## Documents
 
-- [What is DeSciX](../what-is-descix.md) – High-level platform overview
+- [What is DeSciX](https://descix.net/prod/daita-docs/site/what-is-descix.html) – High-level platform overview
 - [Powch: DeFi Banking + SSO](powch-defi-sso.md) – Identity, payments, zero-knowledge
 - [Serve & Launch Modes](../development/serve-and-launch-modes.md) – `descix serve`, the unified local gateway; single port, workspace-driven routing
 - [app-shell-and-sdk](app-shell-and-sdk.md) – App shell as OS; all apps peers; build-time identity

@@ -81,4 +81,4 @@ For PWA bridge details, see [PWA overview](../app-sdk/pwa-sdk/pwa-overview.md).
 
 - [PWA overview](../app-sdk/pwa-sdk/pwa-overview.md) – Bridge-based auth
 - [App shell and SDK](app-shell-and-sdk.md) – Provider stack
-- [What is DeSciX](../what-is-descix.md) – Platform overview
+- [What is DeSciX](https://descix.net/prod/daita-docs/site/what-is-descix.html) – Platform overview

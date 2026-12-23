@@ -1,10 +1,10 @@
 # DeSciX V2 Documentation
 
-Canonical as-built documentation for the DeSciX platform. DeSciX is a DEX + App Store for chain-tracked IP rights. See [What is DeSciX?](what-is-descix.md) for the high-level overview.
+Canonical as-built documentation for the DeSciX platform. DeSciX gives open source an economic model; [What is DeSciX?](https://descix.net/prod/daita-docs/site/what-is-descix.html) is the overview.
 
 ## Quick Links
 
-- [What is DeSciX?](what-is-descix.md)
+- [What is DeSciX?](https://descix.net/prod/daita-docs/site/what-is-descix.html)
 - [Powch: DeFi Banking + SSO](architecture/powch-defi-sso.md)
 
 ## Architecture
