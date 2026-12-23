@@ -71,8 +71,11 @@ people buying into a community underwrite the AI usage of everyone exploring it.
 <sub>Stated as design, not as a running fact: the mechanism is built and wired end to end, but no
 token sale has yet funded the pool in production.</sub>
 
-## What is not here yet
+## Earning
 
-Earning mechanics — contribution standing, referrals, and airdrops — are being reworked and are
-deliberately not documented here. They will be described once they behave the way this page
-describes credits: verifiable by you, on your own account, with a command you can run.
+Credits pay for AI use; earning is separate. Work and contributions for a community earn **DIP**
+(Digital Intellectual Property), a license and royalty right in that community's IP, under the
+community's own rules. Each month the community pays out in its token, pro rata to the DIP each
+member earned. How DIP is mined and paid out:
+https://descix.net/prod/daita-docs/site/dip-tokens-and-credits.html. To ask about it, use the
+daita chat at https://descix.net/.
