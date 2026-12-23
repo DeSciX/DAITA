@@ -9,9 +9,9 @@ Two credits arrive without a purchase, and they behave differently.
 
 A **one-time welcome credit** is granted when your account finishes setup — connecting the
 connector, or signing in from the CLI. You do not claim it; the platform grants it at the moment it
-sees you finish, once per account. It is paid from a shared sponsored pool, so if that pool is empty
-or has reached its limit for the day the grant is declined and the platform says so rather than
-failing quietly.
+sees you finish, once per account. It is paid from a platform-funded welcome pool, separate from
+the pool that pays the free daily credit; if the welcome pool is empty or has reached its limit for
+the day, the grant is declined.
 
 A **free daily credit applies automatically to your first metered call each day**, and renews the
 next day. There is nothing to enable.
