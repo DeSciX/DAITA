@@ -29,14 +29,14 @@ Every quoted output below is what the CLI printed on a real run against the refe
 Run the published CLI with the package name spelled out and the version pinned:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix <command>
+npx -y -p @descix/cli@6.0.0 descix <command>
 ```
 
 - Plain `npx descix` fails — the package is `@descix/cli`, not `descix`.
 - Bare `npx @descix/cli` stops with `could not determine executable to run`, because the
   package ships two executables (`descix` and `descix-mcp`).
 - To shorten every later command, pin the CLI in your repo's `package.json`
-  (`"devDependencies": { "@descix/cli": "5.1.0" }`), run `npm install` once, and then
+  (`"devDependencies": { "@descix/cli": "6.0.0" }`), run `npm install` once, and then
   `npx descix <command>` runs the pinned copy. The long form is used throughout this page so
   that every command works in a bare clone.
 - Read a command's flags from the CLI itself: `descix <group> <command> --help` prints that
@@ -47,24 +47,78 @@ npx -y -p @descix/cli@5.1.0 descix <command>
   cache has no entry for that API origin; with the cache that `descix login` or `descix whoami` writes, `delete`
   is listed only with `--admin` or `DESCIX_ADMIN=1` (§2.1, §8.2).
 
-**Verify:** `npx -y -p @descix/cli@5.1.0 descix --version` prints `5.1.0`.
+**Verify:** `npx -y -p @descix/cli@6.0.0 descix --version` prints `6.0.0`.
 
-`@descix/app-sdk` 0.10.1 is the library your site code imports. Its entry points are
+`@descix/app-sdk` 0.10.3 is the library your site code imports. Its entry points are
 `@descix/app-sdk` (the React components, among them `AppShell`, `AppProvider`, `PowchClient`,
 `VIEW_MODES` and `requestView`), `@descix/app-sdk/AppShell`, `@descix/app-sdk/AppData`,
-`@descix/app-sdk/powch-client`, `@descix/app-sdk/share` (§7.3), `@descix/app-sdk/share-link` (§5.5), `@descix/app-sdk/chat-context`,
+`@descix/app-sdk/powch-client`, `@descix/app-sdk/powch-origin`, `@descix/app-sdk/share` (§7.3), `@descix/app-sdk/share-link` (§5.5), `@descix/app-sdk/chat-context`,
+`@descix/app-sdk/app-invite`, `@descix/app-sdk/approval-pages`,
 `@descix/app-sdk/pending-intent`, `@descix/app-sdk/dev` and `@descix/app-sdk/scaffold`; its peer dependencies are `react` and `react-dom` `^18.0.0 || ^19.0.0`.
 A plain HTML site uses the `DeSciXAppSDK.js` script that `descix site init` copies in (§5.2)
 instead.
 
 ### 2.1 Upgrading the CLI and app-sdk
 
-To move to `@descix/cli` 5.1.0 and `@descix/app-sdk` 0.10.1, change the version in every
+To move to `@descix/cli` 6.0.0 and `@descix/app-sdk` 0.10.3, change the version in every
 `npx -y -p @descix/cli@…` line, in `package.json` and in any `npm install @descix/app-sdk@…`
-line, then check your code against the changes below. From 5.0.0 and 0.10.0 the first list
-applies; from 4.4.0 and 0.9.0, both lists do.
+line, then check your code against the changes below. From 5.1.0 and 0.10.1 the first list
+applies; from 5.0.0 and 0.10.0, the first two lists do; from 4.4.0 and 0.9.0, all three do.
 
-**From `@descix/cli` 5.0.0 and `@descix/app-sdk` 0.10.0:**
+**From `@descix/cli` 5.1.0 and `@descix/app-sdk` 0.10.1:**
+
+- **Sign in again with 6.0.0, once per workspace.** 6.0.0 keeps one login per environment in
+  `.descix/wallet.json`, and a command uses only the login of the environment it targets. It never
+  adopts a login an older CLI wrote: until you run `npx -y -p @descix/cli@6.0.0 descix login`, the
+  workspace has no login. An older CLI cannot read a 6.0.0 wallet: its signed commands answer
+  `Authentication required`. Never run an older CLI's `descix login` or `descix logout` against a
+  6.0.0 wallet (its `login` rewrites the file and drops every environment's login without revoking
+  it; its `logout` deletes the whole file and revokes nothing), stop long-running processes of an
+  older CLI (a stdio MCP server) when you upgrade, and never share one `.descix/wallet.json`
+  between 6.x and an older CLI, symbolic links included. The older CLI's refusal is stated in the
+  `@descix/cli` 6.0.0 README; 6.0.0's `whoami`, `site status`, `kb corpus status` and
+  `tell-me-how` were run against PROD on 2026-12-23 with a 6.0.0 login and succeeded.
+- **The session renews without a browser.** `descix login` stores an OAuth login next to the
+  24-hour session; when the platform refuses the session or it nears its end, the CLI exchanges
+  the OAuth login for a new session and retries the request once. `descix reconnect` renews now.
+  When the OAuth login itself has ended, the command stops naming `descix login`; the CLI never
+  opens a browser by itself. `descix login --no-oauth` is refused unless `--accept-no-renewal` is
+  also given, and that session cannot renew. Read from the CLI 6.0.0 code (`lib/session-renewal.js`)
+  and its `login --help`.
+- **`descix logout` signs out of the current environment only.** It revokes that environment's
+  OAuth login and removes that environment's block from `.descix/wallet.json`; another
+  environment's login stays. The file is deleted when no login remains. A revocation that cannot
+  be confirmed is reported and exits 1, and the local removal still happens. Read from the CLI
+  6.0.0 code, not run.
+- **Invite-only apps.** New verbs: `descix app set-invite-only <true|false> -a <app_id>` and
+  `descix app access grant|revoke|list|me -a <app_id>` (`grant --email <addr> [--resend]`,
+  `revoke --email <addr>` or `--grant-id <id>`, `list [--json]`). `descix app invite` on an
+  invite-only app is refused `409 APP_INVITE_ONLY`. Listed by `descix app --help` in 6.0.0.
+- **`descix microservice init` writes no developer signature from a new login.** It writes
+  `CORE_API_URL` into `defaults-config-prod.json` (`https://descix.net/apifront`),
+  `defaults-config-demo.json` and `defaults-config-dev.json`, and no longer into
+  `defaults-config.json`. A 6.0.0 login carries no wallet signature, so the command writes the
+  scaffold, does not write `OWNER_WALLET_ADDRESS`, `OWNER_SIGNATURE` or `OWNER_USER_ID` into
+  `dev-overrides.json`, names why, and exits 1. A service scaffolded by an older CLI: move
+  `CORE_API_URL` into each per-environment file and delete it from `defaults-config.json`
+  (`@descix/app-sdk` README, "Records your hosted service owns"). Read from the CLI 6.0.0 code
+  and its scaffold, not run.
+- **Every shell sign-in names your app's community.** Inside an AppShell showing your app on its
+  own host or under `descix serve`, `DeSciX.powch.login`, `bridge.login` and the other sign-ins the
+  shell sends carry `communityId`, your app's community; Powch's first-run walkthrough shows it.
+  A sign-in whose options name `communityId` rejects with
+  `PowchBridgeClient: a sign-in may not name communityId; the shell sends its bound app's community itself`
+  and no `err.code`. A relative `brand.logo` passed to `PowchBridgeClient` is resolved against
+  your page's origin, and a logo that is not a string throws. Read from `@descix/app-sdk` 0.10.3;
+  the sign-in refusal's text is in the shell served at `https://descix.net` on 2026-12-23.
+- **A shell bound to one app takes no approval link.** `/device`, `/connect`, `/approve` and a
+  `?code=` on `<app_id>.descix.net` are not handled there; the shell logs
+  `This shell is bound to the app '<app_id>' … Open /device on the platform's main site instead …`.
+  Approve a CLI login or a connector on `https://descix.net/device` or `https://descix.net/connect`.
+  An `?app_invite=<token>` on the shell's URL is taken off the URL and handed to your app's frame.
+  Read from `@descix/app-sdk` 0.10.3, not run.
+
+**From `@descix/cli` 5.0.0 and `@descix/app-sdk` 0.10.0, also:**
 
 - **`descix site upload` refuses a manifest entry that names nothing.** Before it asks for a
   deploy token or sends anything, it exits 1 on a source path that does not exist, a literal
@@ -73,7 +127,7 @@ applies; from 4.4.0 and 0.9.0, both lists do.
   the first two without a word and the upload removes the files they supplied before. The
   messages are in §7.1.
 - **`descix app sync-assets` without `-k` writes to the app's default KB** (read from the
-  platform source, not run; §6.1). 5.1.0 sends no KB name when `-k` is absent; 5.0.0 and older
+  platform source, not run; §6.1). 5.1.0 and 6.0.0 send no KB name when `-k` is absent; 5.0.0 and older
   send `General`, whatever the app's default is.
 - **`descix --help` and `descix <group> --help` work offline and need no wallet.** With an empty
   home folder and the network blocked, `descix --help`, `descix site --help` and
@@ -87,7 +141,7 @@ applies; from 4.4.0 and 0.9.0, both lists do.
   `descix logout` does not clear the cache (run with no wallet; a signed-in logout was read
   from the CLI code, not run). Measured on PROD: `get_command_surface` classes `delete_site_files`
   as `admin`, and with that class in the cache `descix site --help` does not list `delete`.
-  That `login` and `whoami` write the cache was read from the CLI 5.1.0 code, not run with a
+  That `login` and `whoami` write the cache was read from the CLI 6.0.0 code, not run with a
   signed-in account. With no entry for the origin (a new machine, or before the first `login` or
   `whoami`), help lists every verb except `drive`. `--admin` or `DESCIX_ADMIN=1` also lists the
   admin-only verbs and `drive`; removed verbs such as `admin-login` stay unlisted, and running
@@ -98,9 +152,9 @@ applies; from 4.4.0 and 0.9.0, both lists do.
   `[SdkInitializer] The app binding could not be read: <cause>. Not booting the store in its place.`
   The other answers are another status, a body that is not a binding, and no answer within
   10000 ms. A second request starts at 2000 ms, or at once after a network error, 502, 503
-  or 504, and the first definite answer wins. This is the shell in `@descix/app-sdk` 0.10.1,
+  or 504, and the first definite answer wins. This is the shell in `@descix/app-sdk` 0.10.1 and 0.10.3,
   the one served at `https://descix.net` and under `descix serve`. It was confirmed in the
-  served bundle by its text, and has not been seen in a browser, because seeing it needs a
+  served bundle by its text on 2026-12-23, and has not been seen in a browser, because seeing it needs a
   failing binding.
 
 **From `@descix/cli` 4.4.0 and `@descix/app-sdk` 0.9.0, also:**
@@ -151,7 +205,7 @@ workspace as the source instead of a default:
 
 ```bash
 cd <your app repo>
-npx -y -p @descix/cli@5.1.0 descix config init --env prod
+npx -y -p @descix/cli@6.0.0 descix config init --env prod
 ```
 
 ```
@@ -171,7 +225,7 @@ source; `descix config show` also prints a ⚠ line when the variable overrides 
 Now sign in:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix login
+npx -y -p @descix/cli@6.0.0 descix login
 ```
 
 `descix login` is a device-code flow: the CLI requests a code, opens your browser at
@@ -220,7 +274,7 @@ passkey in the browser's chooser.
 shell before any command that changes anything:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix whoami
+npx -y -p @descix/cli@6.0.0 descix whoami
 ```
 
 ```
@@ -240,7 +294,7 @@ root. Run `app init` **from the repo root**, in a checkout that is not inside an
 ### An app that already exists (the usual clone path)
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix app init -a <app_id>
+npx -y -p @descix/cli@6.0.0 descix app init -a <app_id>
 ```
 
 Omit `-c`: without it, `app init` initializes an app that already exists on the platform, and
@@ -264,7 +318,7 @@ placeholders, delete them and check `git status --short` is clean.
 ### A new app
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix app init -a <name> -c <community>
+npx -y -p @descix/cli@6.0.0 descix app init -a <name> -c <community>
 ```
 
 With `-c`, `-a` is the app **name** and the platform composes the id as `<community>-<name>`
@@ -483,7 +537,7 @@ First declare how your site is served. One write sets one mode, and each write c
 mode's fields:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix app set-site -a <app_id> --static site
+npx -y -p @descix/cli@6.0.0 descix app set-site -a <app_id> --static site
 ```
 
 ```
@@ -508,7 +562,7 @@ npx -y -p @descix/cli@5.1.0 descix app set-site -a <app_id> --static site
 Then, from the repo root or any directory below it:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix serve
+npx -y -p @descix/cli@6.0.0 descix serve
 ```
 
 `descix serve` walks up from the current directory to the nearest `.descix/workspace.json`, reads
@@ -588,8 +642,8 @@ inside the shell with sign-in, point THIS app's static route at them for the ses
 the tracked config back. From the app's own checkout, with the scratch directory beside it:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix app set-site -a <app_id> --static ../<dir>
-npx -y -p @descix/cli@5.1.0 descix serve
+npx -y -p @descix/cli@6.0.0 descix app set-site -a <app_id> --static ../<dir>
+npx -y -p @descix/cli@6.0.0 descix serve
 ```
 
 Open the root, `https://localhost:<Port>/`. Verify the route reads the scratch directory:
@@ -732,7 +786,7 @@ curl -s https://egpt.descix.net/ | grep -o 'src="/prod/daita/site/assets/index-[
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://egpt.descix.net/prod/egpt/site/index.html   # 200 text/html
 ```
 
-What crosses between your page and the shell, as built in `@descix/app-sdk` 0.10.1:
+What crosses between your page and the shell, as built in `@descix/app-sdk` 0.10.3:
 
 | Direction | Surface | What it carries |
 |---|---|---|
@@ -806,7 +860,7 @@ The first app's default KB (§6.1) supplies the system instructions that shape t
 signed-in user must hold, for EVERY listed app, an entitlement to that app or to its community;
 the first app without one refuses the whole call with
 `Access denied to app <app_id>: no community entitlement for <community_id>`. The same call from
-the terminal: `npx -y -p @descix/cli@5.1.0 descix chat --apps <app_id>,<second_app_id> "<question>"`.
+the terminal: `npx -y -p @descix/cli@6.0.0 descix chat --apps <app_id>,<second_app_id> "<question>"`.
 
 **What each ask needs.**
 
@@ -817,7 +871,7 @@ the terminal: `npx -y -p @descix/cli@5.1.0 descix chat --apps <app_id>,<second_a
 
 A signed-in user who has accepted the Terms of Service holds the platform's base apps: `daita`,
 `powch`, `egpt`, `egpt-frqtl`, `egpt-godsworld`, one further EGPT community app, `daita-beast`
-and `daita-docs` on PROD. `npx -y -p @descix/cli@5.1.0 descix purchases` lists the communities and
+and `daita-docs` on PROD. `npx -y -p @descix/cli@6.0.0 descix purchases` lists the communities and
 apps you hold. When the user has no credits to draw, either command is refused with
 `CREDITS_REQUIRED` before any answer is generated; top up with `descix credits buy` (§6).
 
@@ -864,7 +918,7 @@ so add the button yourself.
   session too: Powch tells the shell it signed out, and the shell ends its session the way it
   ends an expired one, so `signedIn` becomes `false`. A sign-out the user makes inside the Powch
   panel does the same. This was read from the shell and Powch code served on PROD on
-  2026-11-18 UTC (the `PowchBridgeClient` in `@descix/app-sdk` 0.10.1 carries the same handling) and has not been
+  2026-11-18 UTC (the `PowchBridgeClient` in `@descix/app-sdk` 0.10.3 carries the same handling) and has not been
   run with a signed-in account.
 - The user also ends the shell's session from the shell's header: the round avatar button,
   labelled `Account: <name>`, opens a menu whose last item is **Logout**. Logout ends the shell's
@@ -921,11 +975,11 @@ position, and the dialog's own close, each rejected with `USER_CANCELLED` after 
 second `login()` 4 s after the first rejected the first with `FLOW_REPLACED`. What it resolves
 with, the event's timing, the address release, the reload and a sign-in finished after the
 timeout were read from `@descix/app-sdk`
-0.10.1 and the Powch code served on PROD on 2026-11-18 UTC, and have not been run with a
+0.10.3 and the Powch code served on PROD on 2026-11-18 UTC, and have not been run with a
 signed-in account.
 
 **Refusals.** A refused request rejects with an `Error` whose `message` says what happened and,
-when Powch names it, an `err.code`. `@descix/app-sdk` 0.10.1 defines none of these names as
+when Powch names it, an `err.code`. `@descix/app-sdk` 0.10.3 defines none of these names as
 constants: its clients copy Powch's `code` onto `err.code`, so compare against the strings. Treat
 any other rejection as a refusal too.
 
@@ -980,7 +1034,7 @@ const link = res.message.share_url;   // https://<app_id>.descix.net/?ref=shr_<3
   address bar, holds it in the tab's `sessionStorage` across sign-in, and claims it
   (`process_deep_link { custom_id }`) once the reader is signed in.
 - The link shows your host's one preview card (§7.3).
-- From the terminal, `npx -y -p @descix/cli@5.1.0 descix referral create --url <page> --channel <channel> -c <community>`
+- From the terminal, `npx -y -p @descix/cli@6.0.0 descix referral create --url <page> --channel <channel> -c <community>`
   prints the same link for the signed-in CLI user.
 - Build tooling and React code import the contract from `@descix/app-sdk/share-link`:
   `REF_PARAM`, `webPageMintParams`, `requireShareUrl` and the shell's capture and claim functions.
@@ -1028,13 +1082,13 @@ if (DeSciX.powch) {                                    // no shell above this pa
   shell takes one object instead: `signMessage({ message, address })`, per the `@descix/app-sdk`
   README.)
 
-The rest of this section is Powch's behaviour, not code in `@descix/cli` 5.1.0 or
-`@descix/app-sdk` 0.10.1. The refusals `MESSAGE_NOT_TEXT`, `MESSAGE_TOO_LARGE`,
+The rest of this section is Powch's behaviour, not code in `@descix/cli` 6.0.0 or
+`@descix/app-sdk` 0.10.3. The refusals `MESSAGE_NOT_TEXT`, `MESSAGE_TOO_LARGE`,
 `SIGN_IN_DOMAIN_MISMATCH` and `WALLET_REQUIRED` were measured on 2026-11-18 UTC under
 `descix serve` with no account. The rest (which wallet signs, what the user sees, the signature
 scheme, the result's fields, `USER_CANCELLED` and `SIGN_COOLDOWN`) was read from the Powch and
 shell code served on PROD on 2026-11-18 UTC and has not been run with a signed-in account.
-`err.code` is set when Powch sends a code: in `@descix/app-sdk` 0.10.1, `PowchBridgeClient` and
+`err.code` is set when Powch sends a code: in `@descix/app-sdk` 0.10.3, `PowchBridgeClient` and
 `PowchClient` both reject with Powch's text as `err.message` and its code as `err.code`, and a
 refusal that carries no code has only the message. Treat any rejection as a refusal: nothing was
 signed.
@@ -1139,9 +1193,9 @@ Three rules that save you an afternoon:
   line, it is the plan, not an error.
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix kb corpus sync -a <app_id> -k General --dry-run
-npx -y -p @descix/cli@5.1.0 descix kb corpus sync -a <app_id> -k General
-npx -y -p @descix/cli@5.1.0 descix kb corpus status -a <app_id> -k General
+npx -y -p @descix/cli@6.0.0 descix kb corpus sync -a <app_id> -k General --dry-run
+npx -y -p @descix/cli@6.0.0 descix kb corpus sync -a <app_id> -k General
+npx -y -p @descix/cli@6.0.0 descix kb corpus status -a <app_id> -k General
 ```
 
 The dry-run prints `[source-gate] PASS — all <n> file(s) tracked by git at their manifest ref.`
@@ -1205,7 +1259,7 @@ Each chunk carries its source's `doc_class`. The full field reference is
 `@descix/cli` 4.1.0 or later:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix kb create -a <app_id> --kb <kb_name> [--system-instructions <text>]
+npx -y -p @descix/cli@6.0.0 descix kb create -a <app_id> --kb <kb_name> [--system-instructions <text>]
 ```
 
 It needs the app's owner, or an app, community or platform admin. A KB that already exists is a
@@ -1220,7 +1274,7 @@ would make it. Only `app init -c`, which creates the app, creates its first KB.
 **Verify** — an answer from your own documents, with the source pinned to the committed blob:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix chat -a <app_id> "<a question only your docs answer>"
+npx -y -p @descix/cli@6.0.0 descix chat -a <app_id> "<a question only your docs answer>"
 git rev-parse main:kb/General/<file>
 ```
 
@@ -1231,7 +1285,7 @@ The reply's `📚 Sources:` line reads `<file> [ID: corpus:<sha>]`, and `<sha>` 
 to see the raw chunks instead, query the KB:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix mcp execute --tool query_knowledge_base --params '{"app_id":"<app_id>","kb_id":"<kb_name>","query":"<a phrase from your docs>","limit":5}' --json
+npx -y -p @descix/cli@6.0.0 descix mcp execute --tool query_knowledge_base --params '{"app_id":"<app_id>","kb_id":"<kb_name>","query":"<a phrase from your docs>","limit":5}' --json
 ```
 
 `.message.results` holds the matching chunks; each row's `metadata.blob_sha` is the committed
@@ -1247,7 +1301,7 @@ default, a pointer the platform holds on the app record (`knowledgebase_name`). 
 community:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix mcp execute --tool list_apps_for_community --params '{"community_id":"<community>"}' --json
+npx -y -p @descix/cli@6.0.0 descix mcp execute --tool list_apps_for_community --params '{"community_id":"<community>"}' --json
 ```
 
 Each app's entry carries `"knowledgebase_name": "<kb_name>"`; `descix kb list -a <app_id>` lists
@@ -1258,7 +1312,7 @@ the KBs the app has.
 The app's owner, or an app, community or platform admin, repoints it to a KB the app already has:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix mcp execute --tool update_app --params '{"app_id":"<app_id>","knowledgebase_name":"<kb_name>"}'
+npx -y -p @descix/cli@6.0.0 descix mcp execute --tool update_app --params '{"app_id":"<app_id>","knowledgebase_name":"<kb_name>"}'
 ```
 
 A KB the app does not have is refused and nothing is written:
@@ -1272,7 +1326,7 @@ The chat's voice is the default KB's system instructions; the app has no persona
 them. Read them with:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix mcp execute --tool get_app --params '{"community_id":"<community>","app_id":"<app_id>"}' --json
+npx -y -p @descix/cli@6.0.0 descix mcp execute --tool get_app --params '{"community_id":"<community>","app_id":"<app_id>"}' --json
 ```
 
 `.message.app.default_prompt` is the default KB's system instructions, and
@@ -1280,13 +1334,13 @@ npx -y -p @descix/cli@5.1.0 descix mcp execute --tool get_app --params '{"commun
 names a KB the app does not have, `default_prompt` is `null` and `source` is `null`.
 
 `descix app sync-assets` writes `assets/system_instructions.md` to the KB named by `-k`. Without
-`-k`, `@descix/cli` 5.1.0 names no KB and the platform writes it to the KB the app's default-KB
+`-k`, `@descix/cli` 6.0.0 names no KB (as 5.1.0 did) and the platform writes it to the KB the app's default-KB
 pointer names (above); `@descix/cli` 5.0.0 and older send `General` instead, whatever the app's
 default is. The platform side was read from the platform source, not run with a signed-in account.
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix app sync-assets -a <app_id>               # the app's default KB
-npx -y -p @descix/cli@5.1.0 descix app sync-assets -a <app_id> -k <kb_name>  # a named KB
+npx -y -p @descix/cli@6.0.0 descix app sync-assets -a <app_id>               # the app's default KB
+npx -y -p @descix/cli@6.0.0 descix app sync-assets -a <app_id> -k <kb_name>  # a named KB
 ```
 
 The same command writes `assets/app_description.md` and `assets/icon.png` to the app record.
@@ -1344,7 +1398,7 @@ ignores `-p`. To ship a build folder, set the source `path` to it, relative to t
 `--dry-run`: build first, then dry-run (§8).
 
 **A manifest entry that names nothing stops the upload.** A deploy replaces the site, so
-`@descix/cli` 5.1.0 exits 1, before it asks for a deploy token or sends anything, when a source
+`@descix/cli` 6.0.0 exits 1 (as 5.1.0 did), before it asks for a deploy token or sends anything, when a source
 path does not exist, a literal `include` entry (no `*`, `?`, `[...]`, `{a,b}` or extglob) matches
 no file, a source path is a symbolic link, a symbolic link inside a source is not matched by an
 `exclude`, or the manifest supplies no file at all. On a dry run these checks come before
@@ -1381,7 +1435,7 @@ that matches nothing (`images/**`) and a source that exists but holds no file, b
 that do supply files, are allowed, and the upload removes the files they supplied before: read
 the dry run's **Would remove** list (§8) before every real upload. For `-p <dir>` with no
 manifest, a symbolic-link `-p` and a `-p` directory with no files are refused after sign-in
-(read from the CLI 5.1.0 code, not run with a signed-in account).
+(read from the CLI 6.0.0 code, not run with a signed-in account).
 
 `@descix/cli` 5.0.0 and older skip a missing source or an unmatched `include` without a word,
 exit 0, and the upload removes the files that entry supplied before.
@@ -1554,7 +1608,7 @@ elsewhere (a framework's output folder, a folder outside the repo), copy the fil
 installed `@descix/app-sdk` into the folder your manifest uploads, and list it in `include`:
 
 ```bash
-npm install @descix/app-sdk@0.10.1
+npm install @descix/app-sdk@0.10.3
 cp node_modules/@descix/app-sdk/scaffold/site/DeSciXAppSDK.js web/dist/
 ```
 
@@ -1573,7 +1627,7 @@ you upgrade. Build tooling reads its path from the package,
 Always dry-run first and read both lists:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix site upload -a <app_id> --dry-run
+npx -y -p @descix/cli@6.0.0 descix site upload -a <app_id> --dry-run
 ```
 
 A run against the test app `powch-sdktest` printed:
@@ -1638,7 +1692,7 @@ run until it exists (§7.1). Run the build yourself before the dry run when you 
 match the upload.
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix site upload -a <app_id>
+npx -y -p @descix/cli@6.0.0 descix site upload -a <app_id>
 ```
 
 The receipt ends with `Site uploaded successfully!`, the file count, the removed paths, and
@@ -1651,7 +1705,7 @@ present before the previous build's directory is pruned — only same-path files
 `index.html`) are overwritten in place during the upload window. Then:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix site status -c <community> -a <app_id>
+npx -y -p @descix/cli@6.0.0 descix site status -c <community> -a <app_id>
 ```
 
 ```
@@ -1764,8 +1818,8 @@ printf '<!doctype html><meta charset="utf-8"><title>Ended</title><p>This app has
 ```
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix site upload -a <app_id> --dry-run   # every other file is under Would remove
-npx -y -p @descix/cli@5.1.0 descix site upload -a <app_id>
+npx -y -p @descix/cli@6.0.0 descix site upload -a <app_id> --dry-run   # every other file is under Would remove
+npx -y -p @descix/cli@6.0.0 descix site upload -a <app_id>
 ```
 
 With no manifest, `-p ended` does the same. The upload removes every other file and purges each
@@ -1790,7 +1844,7 @@ Your app exists and is yours the moment `app init` returns, but it is **unlisted
 you, invisible in the store. The owner lists it:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix app set-listed on -c <community> -a <app_id>
+npx -y -p @descix/cli@6.0.0 descix app set-listed on -c <community> -a <app_id>
 ```
 
 The receipt prints `listed: true` read back from the server. The store is rebuilt from a bundle
@@ -1805,7 +1859,7 @@ For everything this page does not cover — backend commands, payments, model tu
 ask the platform itself:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix tell-me-how "how do I deploy my site"
+npx -y -p @descix/cli@6.0.0 descix tell-me-how "how do I deploy my site"
 ```
 
 It answers with the callable tools for your entitlements and their usage. That verb, plus this
@@ -1823,7 +1877,7 @@ which is what 4.4.0 and older get. The refusal and its message were read from th
 deployed on PROD, not run with a signed-in account. Upload with `app media-upload`:
 
 ```bash
-npx -y -p @descix/cli@5.1.0 descix app media-upload -a <app_id> -f cover.png --prefix shows
+npx -y -p @descix/cli@6.0.0 descix app media-upload -a <app_id> -f cover.png --prefix shows
 # ✅ Uploaded 1 asset(s).
 #     shows/cover.png
 #       public_url: https://<app_id>.descix.net/assets/shows/cover.png
@@ -1855,7 +1909,7 @@ npx -y -p @descix/cli@5.1.0 descix app media-upload -a <app_id> -f cover.png --p
   server's listing unchanged.
 
   ```bash
-  npx -y -p @descix/cli@5.1.0 descix app media-list -a <app_id> [--prefix <folder>] [--json]
+  npx -y -p @descix/cli@6.0.0 descix app media-list -a <app_id> [--prefix <folder>] [--json]
   ```
 
 - **Deleting.** `app media-delete` takes one or more paths as `media-list` prints them, one server
@@ -1867,8 +1921,8 @@ npx -y -p @descix/cli@5.1.0 descix app media-upload -a <app_id> -f cover.png --p
   warning that the edge may serve its copy until that copy expires.
 
   ```bash
-  npx -y -p @descix/cli@5.1.0 descix app media-delete -a <app_id> shows/cover.png --dry-run
-  npx -y -p @descix/cli@5.1.0 descix app media-delete -a <app_id> shows/cover.png
+  npx -y -p @descix/cli@6.0.0 descix app media-delete -a <app_id> shows/cover.png --dry-run
+  npx -y -p @descix/cli@6.0.0 descix app media-delete -a <app_id> shows/cover.png
   ```
 
 - **Quota.** Your app has 200 MB across both spaces. Every object you upload counts against it
@@ -1881,7 +1935,7 @@ npx -y -p @descix/cli@5.1.0 descix app media-upload -a <app_id> -f cover.png --p
   edge. To read one object, ask for a link:
 
   ```bash
-  npx -y -p @descix/cli@5.1.0 descix app media-link asset:<app_id>/shows/cover.png
+  npx -y -p @descix/cli@6.0.0 descix app media-link asset:<app_id>/shows/cover.png
   ```
 
   It prints a signed URL valid for 300 seconds, then `expires: <time>`; `--json` prints the
@@ -1899,15 +1953,15 @@ npx -y -p @descix/cli@5.1.0 descix app media-upload -a <app_id> -f cover.png --p
 
 ```bash
 cd <your app repo>                                                      # a git repo
-npx -y -p @descix/cli@5.1.0 descix config init --env prod              # 1  pin the workspace
-npx -y -p @descix/cli@5.1.0 descix login                               # 2  device code → browser → Powch passkey
-npx -y -p @descix/cli@5.1.0 descix whoami                              # 3  gate: env line + Email
-npx -y -p @descix/cli@5.1.0 descix app init -a <app_id>                # 4  this repo IS the app (add -c <community> to create)
-npx -y -p @descix/cli@5.1.0 descix app set-site -a <app_id> --static site  # 5  one mode per write
-npx -y -p @descix/cli@5.1.0 descix serve                               # 6  open https://localhost:<Port>/ — the ROOT (scratch dir: §5.1)
-npx -y -p @descix/cli@5.1.0 descix kb corpus sync -a <app_id>          # 7  clean checkout of the ref → index (dry-run first)
-npx -y -p @descix/cli@5.1.0 descix chat -a <app_id> "<your question>"  # 8  an answer citing corpus:<blob sha>
-npx -y -p @descix/cli@5.1.0 descix site upload -a <app_id> --dry-run   # 9  read both lists
-npx -y -p @descix/cli@5.1.0 descix site upload -a <app_id>             # 10 then: served==built hash check
-npx -y -p @descix/cli@5.1.0 descix app set-listed on -c <community> -a <app_id>  # 11 in the store within 5 min
+npx -y -p @descix/cli@6.0.0 descix config init --env prod              # 1  pin the workspace
+npx -y -p @descix/cli@6.0.0 descix login                               # 2  device code → browser → Powch passkey
+npx -y -p @descix/cli@6.0.0 descix whoami                              # 3  gate: env line + Email
+npx -y -p @descix/cli@6.0.0 descix app init -a <app_id>                # 4  this repo IS the app (add -c <community> to create)
+npx -y -p @descix/cli@6.0.0 descix app set-site -a <app_id> --static site  # 5  one mode per write
+npx -y -p @descix/cli@6.0.0 descix serve                               # 6  open https://localhost:<Port>/ — the ROOT (scratch dir: §5.1)
+npx -y -p @descix/cli@6.0.0 descix kb corpus sync -a <app_id>          # 7  clean checkout of the ref → index (dry-run first)
+npx -y -p @descix/cli@6.0.0 descix chat -a <app_id> "<your question>"  # 8  an answer citing corpus:<blob sha>
+npx -y -p @descix/cli@6.0.0 descix site upload -a <app_id> --dry-run   # 9  read both lists
+npx -y -p @descix/cli@6.0.0 descix site upload -a <app_id>             # 10 then: served==built hash check
+npx -y -p @descix/cli@6.0.0 descix app set-listed on -c <community> -a <app_id>  # 11 in the store within 5 min
 ```
