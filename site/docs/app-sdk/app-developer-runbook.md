@@ -102,7 +102,7 @@ applies; from 5.0.0 and 0.10.0, the first two lists do; from 4.4.0 and 0.9.0, al
   `dev-overrides.json`, names why, and exits 1. A service scaffolded by an older CLI: move
   `CORE_API_URL` into each per-environment file and delete it from `defaults-config.json`
   (`@descix/app-sdk` README, "Records your hosted service owns"). Read from the CLI 6.0.0 code
-  and its scaffold, not run.
+  and its scaffold, not run. §9 is the path for an app's own service.
 - **Every shell sign-in names your app's community.** Inside an AppShell showing your app on its
   own host or under `descix serve`, `DeSciX.powch.login`, `bridge.login` and the other sign-ins the
   shell sends carry `communityId`, your app's community; Powch's first-run walkthrough shows it.
@@ -161,7 +161,7 @@ applies; from 5.0.0 and 0.10.0, the first two lists do; from 4.4.0 and 0.9.0, al
 
 - **The media verbs need 5.0.0 or later.** The platform refuses `app media-upload`, `app media-list` and
   `app media-delete` from `@descix/cli` 4.4.0 and older with 400 `VISIBILITY_REQUIRED`, because
-  those releases send no `visibility` (§9.1). The refusal was read from the platform code deployed
+  those releases send no `visibility` (§10.1). The refusal was read from the platform code deployed
   on PROD, not run with a signed-in account.
 - **`descix admin-login` is removed**, and so is the server command behind it. Running it exits 1
   with `` ❌ `descix admin-login` has been REMOVED, and so has the server command behind it. No API command issues admin credentials. ``
@@ -1838,7 +1838,258 @@ uploaded files and prints `Files removed: <n>`. It does not purge the edge: the 
 edge holds of other files can be served until their cache time runs out (§8.1). Use the one-page
 upload above unless you need the files gone from storage.
 
-## 9. List it, and discover the rest
+## 9. The app's own service
+
+An app is expected to run its own service. The platform gives every app single sign-on (Powch),
+entry control (invites, purchases), app records, knowledge bases, media, site hosting, the command
+mesh that routes a call to the service that owns the command, and the connector that lets an MCP
+client call it. The app owns the rest: a hosted service in `microservice/`, its users' data, the
+rules about who may do what, and its own commands, which it declares in the service manifest, the
+`manifest.json` of that folder. A page, the CLI and an MCP client all reach those commands the same
+way they reach the platform's own. An app that is only pages and a knowledge base needs no service;
+an app that keeps anything per user, or decides anything on a user's behalf, does.
+
+The service uses a third published package, `@descix/cloud-core` (2.4.0 on npm): the config
+bootstrap, the check of the platform's signature on each call, and the client the service calls
+the platform with.
+
+What belongs in the service: per-user data, who may do what inside the app, state rules (what may
+follow what, limits, one use only), audit fields such as who wrote or decided something, and
+secrets. The platform decides entry to the app, not acts inside it.
+
+A statement below marked "measured" was run against production or the published packages. Every
+other statement about the platform's side was read from the platform code, not run.
+
+### 9.1 Scaffold the service
+
+```bash
+npx -y -p @descix/cli@6.0.0 descix app set-port -a <app_id> -p 3917
+npx -y -p @descix/cli@6.0.0 descix microservice init -a <app_id>
+```
+
+`set-port` writes `env.app.microservice.port` in `.descix/workspace.json`. Without it
+`microservice init` stops with `❌ App '<app_id>' has no microservice.port in workspace.json.`
+and exits 1.
+
+`microservice init` copies 19 files into `microservice/` (an empty `microservice/` from `app init`
+is accepted) and writes your app id, community and port into `manifest.json`,
+`defaults-config.json` and `package.json`. It then exits 1 on a 6.0.0 login, after the files are
+written (§9.7). What you edit:
+
+| File | What it is |
+|---|---|
+| `manifest.json` | the service manifest: the service's name and app, and every command it has (§9.2) |
+| `apiFront.js`, in the service's `services` folder | the router; its `commandRegistry` maps each command name to a handler file |
+| the files of `commandHandlers`, beside it | the handlers: each file exports `commands`, one `async (params) => reply` per command |
+| `app.js` | the entry point; it mounts the router with `mountMeshApi(app, apiRouter)` |
+| `defaults-config.json`, `defaults-config-prod.json` | non-secret config; the prod file carries `CORE_API_URL` |
+
+Then `npm install` in `microservice/`. Add that folder's `node_modules/` and `dev-overrides.json`
+to your `.gitignore`: the published scaffold carries no `.gitignore` of its own.
+
+### 9.2 Declare the commands
+
+A command exists when it is in three places under one name: an entry in `manifest.json`
+`commands`, a line in `commandRegistry`, and a function in the handler file. The manifest entry is
+what the platform reads:
+
+```json
+"notes_save": {
+  "handler": "notesCommands.notes_save",
+  "description": "Saves the signed-in caller's own note.",
+  "guestAllowed": false,
+  "mutating": true,
+  "inputSchema": {
+    "type": "object",
+    "properties": { "text": { "type": "string", "description": "The note, at most 4000 characters." } },
+    "required": ["text"],
+    "additionalProperties": false
+  }
+}
+```
+
+- `inputSchema.properties` is the whole list of parameters your handler receives. The platform
+  builds the body it sends you from that list, and a call with any other parameter is refused
+  before it reaches you: `400 INVALID_PARAMS`, `unknown parameter 'extra'. Accepted parameters: …`
+  (measured on PROD against the reference service of §9.6).
+- `guestAllowed: false` refuses a caller with no session at the platform: `401`,
+  `Missing user_id or access_token for PWA authentication.` (measured on PROD).
+- `mutating` says whether the command changes anything. Only an explicit `false` is a read; a
+  command that declares nothing counts as a write. It decides what an MCP client may call (§9.5).
+
+Every other key an entry may carry, with its type, is in `MANIFEST_COMMAND_KEY_TABLE`, exported by
+`@descix/cloud-core/manifest`; registration refuses a key of the wrong type with
+`MANIFEST_INVALID`. A command name has one owner on the whole platform: a name the platform or
+another service already has is refused `409 COMMAND_NAME_OWNED`, and a service name another app
+registered `409 SERVICE_NAME_OWNED`. Prefix your commands with your app's name. The manifest
+declares no domain: the platform derives `<app_id>.descix.net` and sends each call to
+`https://<app_id>.descix.net/api/<command>`.
+
+### 9.3 The caller: take identity only from the signed context
+
+The user signs in once, to DeSciX, through Powch (§5.4). Your service never sees a password, a
+passkey or a session. On every call the platform attaches `_descix` to the body and signs it:
+
+- `_descix.user` is `{ id, email, wallet_address }` for a signed-in caller and `null` for a guest.
+  `id` is the platform user id: key your own user table by it.
+- `_descix.entitlements` holds your app's id only when the app is invite-only and the platform let
+  this caller in; otherwise it is `[]`.
+- `_descix.write_window` is present only when the call came through the connector inside an open
+  write window over your app (§9.5).
+
+`mountMeshApi` verifies the signature before any handler runs. A deployed service boots only with
+`"MESH_CTX_VERIFY_MODE": "enforce"` (the scaffold's `defaults-config.json` sets it), and it answers
+an unsigned call `401` with
+`{"success":false,"error":"Mesh context verification failed: Missing _descix context","code":"MESH_CTX_MISSING"}`
+(measured on the reference service). Do not mount `/api` yourself.
+
+Read the caller from `params._descix.user.id` and from nowhere else. A parameter is chosen by the
+caller: a `user_id` in the body proves nothing, and neither does a header. A handler that needs a
+signed-in user checks for one itself and answers a refusal in the reply's own shape,
+`{ status: 'ERROR', code, statusCode, message }`; a successful reply is
+`{ status: 'OK', message: { … } }`.
+
+### 9.4 Keep records behind the service
+
+App records (`descix app records`, the `app_records_*` and `app_record_entry_*` commands) have no
+per-user isolation, and a stored record carries no field that names who wrote it: `file_id` is
+the caller's key, the platform stamps `community_id`, `app_id`, `kb_id` and `received_at`, and
+everything else is what the writer sent. An app that needs per-user rows or a writer stamp
+enforces both in its service:
+
+1. **The service is the only writer.** It calls the record commands as its own account, with
+   `createServicePrincipalClient` from `@descix/cloud-core/service-principal`, and builds every
+   row itself: the key from `_descix.user.id`, and any `written_by` or `decided_by` field from the
+   same signed id.
+2. **The page cannot go around it.** An admin of the app turns the switch on once:
+
+   ```bash
+   npx -y -p @descix/cli@6.0.0 descix mcp execute --tool update_app --params '{"app_id":"<app_id>","records_service_only":true}'
+   ```
+
+   Not run from the CLI. What the switch refuses, and to whom, is in the sentence the record
+   commands publish (measured on PROD through `tell-me-how`); the README below quotes it.
+
+The `@descix/app-sdk` README section "Records your hosted service owns" owns this contract: who
+may call the record commands, `CORE_API_URL` per environment, what `invoke` rejects with, and a
+complete handler file. It ships in the package, at `node_modules/@descix/app-sdk/README.md`.
+
+### 9.5 Register, deploy, and where the commands appear
+
+**Write the service README.** Copy `templates/SERVICE_README_TEMPLATE.md` to
+`SERVICE_README_<app_id>.md` in `microservice/` and describe each command as the template lays
+out. The platform indexes this file for discovery (`tell-me-how`).
+
+**Register the manifest**, as the app's owner, from `microservice/`:
+
+```bash
+npx -y -p @descix/cli@6.0.0 descix microservice register -r ./SERVICE_README_<app_id>.md
+```
+
+The platform admits the app's owner, a platform admin, or the service's own account for its own
+app; it stores the manifest, sets the app's `api_base_url` to `https://<app_id>.descix.net` and
+indexes the README. A deployed service can register itself at each start instead, with
+`createServiceBootstrap` from `@descix/cloud-core/service-bootstrap`; the reference service does,
+and its health reply carries the outcome.
+
+**Deploy.** `descix microservice --help` lists `init`, `register`, `vectorize`, `list`, `health`,
+`reload` and `restart`. There is no deploy verb, and `restart` is for a local service on the dev
+environment. A deploy to production is a platform act: apply the wall rule at the top of this
+page and hand the platform team the repository, the commit, and the names in `service.secrets`.
+What that deploy does with your directory:
+
+- it ships the git-tracked files of `microservice/` only, and never `app.yaml`, `.env*`,
+  `dev-overrides*.json`, `wallet.json`, `*.pem` or `*.key`;
+- it generates its own Dockerfile; the scaffold's `Dockerfile` is not used;
+- the service runs on Cloud Run as an account the platform derives for your app, and that account
+  is the one §9.4's client calls as;
+- each name in `manifest.json` `service.secrets` is mounted as the file `/secrets/<name>/value`.
+  The manifest carries names only, never a value.
+
+**See it.** After the deploy, with the service name of your manifest (`service.name`, your app
+id from the scaffold):
+
+```bash
+npx -y -p @descix/cli@6.0.0 descix microservice health <app_id>
+```
+
+Measured on PROD for the reference service of §9.6, `descix microservice health egpt-fatswarm`
+prints `✅ Microservice 'egpt-fatswarm' is healthy`, `Status: 200` and
+`Data: {"status":"OK","version":"1.0.0","registration":"ok"}`, the service's own health body.
+`descix microservice list` (every registered service with its domain, command count and status)
+is for platform admins: the platform classes its command, `list_services`, admin-only.
+
+**Where the commands appear.** One registration serves all three callers:
+
+| Caller | How it calls | What it gets |
+|---|---|---|
+| your page | `await DeSciX.call('notes_save', { text })` | the platform's whole reply, `{ status, auth_status, message }` (§5.3) |
+| the CLI | `descix mcp execute --tool notes_mine --params '{}' --json` | the same reply |
+| an MCP client on the connector (§4) | `tell_me_how` finds the command, `execute_remote_command({ command, params })` runs it | the same reply |
+
+Measured on PROD as an admin of the reference app:
+`descix mcp execute --tool fatswarm_cells_offer --params '{}' --json` printed `"status": "OK"`,
+`"auth_status": "AUTHENTICATED"` and `"message": { "purchase": "off", "legs_open": [] }`.
+`tell-me-how` answers each command it finds with `"invocation": { "method": "execute_remote_command", … }`
+(measured on PROD through the CLI). On the connector a read (`mutating: false`) runs at once. A
+write is refused `403 WRITE_WINDOW_REQUIRED` while no write window is open: a person approves one
+with their wallet, for at most 10 minutes. A service write runs through the connector only when
+the manifest marks it `ownerOperable: true` (valid only on a mutating command) and an admin of
+the app calls it inside a window over the app; the platform then passes the window to your
+handler as `_descix.write_window`. Your page and the CLI call with the user's own session and
+need no window.
+
+**A folder of content.** An app that offers files to MCP clients (§10.1, "A folder of content for
+MCP clients") adds one command of its own that returns the index, for example `notes_pages`,
+`mutating: false`. A client then finds the content through the app's commands, and the handler
+decides which entries this caller sees.
+
+### 9.6 Worked references
+
+- **`daita-notes`**, in the `@descix/app-sdk` README section "Records your hosted service owns":
+  one note per user in app records, two commands, the complete handler file and the page's calls.
+  It is the smallest service that follows this section.
+- **`egpt-fatswarm`** (community `egpt`), a service running on PROD: nine commands, a guest read,
+  signed-in commands that check the caller from `_descix` alone, operator commands, a mounted
+  secret, the service's own account calling the platform, and registration at start.
+  Its health body is in §9.5. Its commands and their rules are
+  described in its service README, `SERVICE_README_egpt-fatswarm.md`, in the `microservice/`
+  folder of the app's repository.
+
+### 9.7 Known limits
+
+- **`descix microservice init` exits 1 on a 6.0.0 login.** The scaffold is written; the command
+  then prints `❌ Microservice scaffold added (19 files) WITHOUT a developer credential:` and why:
+  a 6.0.0 login carries no wallet signature. The scaffold is usable: a service calls the platform
+  as its own account (§9.4). The message's last line, `per-app service accounts replace the
+  developer signature and are not available yet`, is out of date: the reference service runs as
+  one. Measured with no login in the workspace, where the reason printed is
+  `there is no wallet.json in this workspace`.
+- **The scaffold's `mcpClient.js` cannot call the platform from a 6.0.0 login.** It needs
+  `DEVELOPER_WALLET_ADDRESS` and `DEVELOPER_SIGNATURE` and throws
+  `Developer credential missing` without them, so the scaffold's `sample_analyze` fails. Replace
+  it with `createServicePrincipalClient` (§9.4).
+- **The service does not start on your machine in a production-pinned repository.**
+  `node app.js` exits 1 with `[CloudConfig] FATAL: .descix/workspace.json env.environment is
+  "PROD"`; measured with `@descix/cloud-core` 2.4.0. `descix serve` sends `/apifront` to
+  production, which routes your commands to the deployed service, not to a local one. Test
+  handlers as functions: call `commands.notes_save({ text, _descix: { user: { id: 'u1' } } })`
+  from a unit test.
+- **Only `/api/` reaches the service through `<app_id>.descix.net`.** On the reference service,
+  `https://egpt-fatswarm.descix.net/api/health` answers 200 and
+  `https://egpt-fatswarm.descix.net/health` answers 404 from the site (measured). The scaffold
+  serves health at `/health` and declares `"healthEndpoint": "/health"`: serve it at `/api/health`,
+  registered before `mountMeshApi`, and declare `"healthEndpoint": "/api/health"`.
+- **`DEBUG_LOCAL: true` stops a deployed service.** The scaffold's `defaults-config.json` sets it,
+  and `@descix/cloud-core` refuses to boot on Cloud Run with
+  `[CloudConfig] FATAL: DEBUG_LOCAL=true on a managed cloud runtime`. Add `"DEBUG_LOCAL": false`
+  to `defaults-config-prod.json`, as the reference service does.
+- **A guest call to an invite-only app is refused whatever the command declares.** A
+  `guestAllowed: true` command of the invite-only reference app answers a caller with no session
+  `401 AUTH_REQUIRED`, `app 'egpt-fatswarm' is invite-only: sign in with the email address you
+  were invited at.` (measured on PROD).
+
+## 10. List it, and discover the rest
 
 Your app exists and is yours the moment `app init` returns, but it is **unlisted**: visible to
 you, invisible in the store. The owner lists it:
@@ -1852,8 +2103,9 @@ cached for five minutes, so the change appears within five minutes, not instantl
 shows in the store only if its community is listed too — a platform act; ask if it is not.
 
 `descix app --help` lists the other app verbs: `set-name` (the display name), `invite` (invite
-links), `media-upload`, `media-list`, `media-delete` and `media-link` (media files, 200 MB per app, §9.1) and
-`records` (structured records on the app data plane, apart from the KB).
+links), `media-upload`, `media-list`, `media-delete` and `media-link` (media files, 200 MB per app, §10.1) and
+`records` (structured records on the app data plane, apart from the KB; an app that keeps
+per-user rows puts them behind its service, §9.4).
 
 For everything this page does not cover — backend commands, payments, model tuning, anything —
 ask the platform itself:
@@ -1865,7 +2117,7 @@ npx -y -p @descix/cli@6.0.0 descix tell-me-how "how do I deploy my site"
 It answers with the callable tools for your entitlements and their usage. That verb, plus this
 page, is the whole handbook; when neither answers, apply the wall rule at the top of this page.
 
-### 9.1 Media files
+### 10.1 Media files
 
 Media files (images, audio, video, data, scripts your pages load at runtime) are not part of the
 site bundle. Every media verb addresses one of the app's two media spaces: the public space by
@@ -1949,7 +2201,51 @@ npx -y -p @descix/cli@6.0.0 descix app media-upload -a <app_id> -f cover.png --p
 - **Locally.** `descix serve` has no `/assets` route. The absolute `public_url` works unchanged
   from `https://localhost:<Port>/` and reads the deployed objects.
 
-## 10. The whole path in eleven commands
+#### A folder of content for MCP clients
+
+An app that offers a set of files to MCP clients (page templates, worksheets, data files) keeps
+them in one media folder, `pages/`, with an index the app writes itself, `pages/index.json`: a
+JSON list with one entry per file.
+
+```json
+[
+  {
+    "id": "lesson-plan",
+    "title": "Lesson plan",
+    "kind": "html",
+    "note": "A one-page plan a teacher fills in.",
+    "path": "pages/lesson-plan.html",
+    "sha256": "0b67d34cbe51d9ebad71001b6c18a0f7c6065b10d7822a03b95e8e303c7246fd"
+  }
+]
+```
+
+`path` is the file's media path, as `media-list` prints it. The app computes `sha256` itself
+before the upload (`shasum -a 256 lesson-plan.html`), and a client computes it again after
+pulling the file and compares. The platform's media listing returns `path`, `size`,
+`content_type`, `updated` and `public_url` or `ref`, and no hash (measured on PROD), so the index
+is what makes a pull checkable. Upload the file, then the index:
+
+```bash
+npx -y -p @descix/cli@6.0.0 descix app media-upload -a <app_id> -f lesson-plan.html --prefix pages
+npx -y -p @descix/cli@6.0.0 descix app media-upload -a <app_id> -f index.json --prefix pages
+```
+
+- **Public content.** With the commands above, anyone reads
+  `https://<app_id>.descix.net/assets/pages/index.json` and then each file at
+  `https://<app_id>.descix.net/assets/<path>`, with no login.
+- **Non-public content.** Add `--private` to both uploads: the same layout in the private space.
+  A signed-in caller who is an admin of the app, or whom the app owner granted access, calls
+  `get_private_asset_link` with `{ "ref": "asset:<app_id>/pages/index.json" }`, reads the index
+  from the link, then asks for a link per file, `asset:<app_id>/<path>`. Who is admitted and how
+  long a link lasts are as for `media-link` above. Listing media is for the app's admins only, so
+  the index is also how a granted user learns what is there.
+- **Updating.** Upload the changed file and the index again, with its new `sha256`. A media
+  upload replaces single files and needs no site deploy.
+
+An app with a service also returns the index from a command of its own (§9.5).
+
+## 11. The whole path in eleven commands
 
 ```bash
 cd <your app repo>                                                      # a git repo
