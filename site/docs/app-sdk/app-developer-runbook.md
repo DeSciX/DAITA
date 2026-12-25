@@ -2152,6 +2152,21 @@ npx -y -p @descix/cli@6.0.0 descix app media-upload -a <app_id> -f cover.png --p
   `https://descix.net/` load the `public_url` cross-origin, or the path form same-origin. The path form adds `Content-Security-Policy: sandbox` and
   `X-Content-Type-Options: nosniff`: an HTML or SVG file opened there as a page runs sandboxed,
   while images, scripts, fonts and `fetch()` loads are unaffected; the `public_url` adds neither.
+  An `.html` file goes up as `text/html`, and at the `public_url` it is served with no
+  `Content-Security-Policy`, `X-Frame-Options` or `Content-Disposition`: it runs as a page on the
+  app's own origin, unsandboxed.
+- **An HTML page that acts for the visitor.** A media page opened by itself has no shell above it,
+  so `DeSciX.call` finds no bus and throws. A page that needs the visitor's session is a page of
+  the app's site ([§8](#_8-deploy-the-site)): the shell frames only the site's `index.html`. A
+  media page framed by a site page loads the bridge by its absolute path,
+  `/prod/<app_id>/site/DeSciXAppSDK.js`; the code supports this, but no test or example exercises
+  it, so a site page is the proven path. An app with no site shows the shell's frame around a
+  missing page, because its site index is a 404: an app whose users act from a page needs a site,
+  `descix site init` then `descix site upload`. `descix app set-site` writes only the local
+  workspace file. A link to a page inside the app carries the page in its query or hash, or uses
+  a share.json `pages` entry: the shell hands its frame those, never a path
+  ([§7.2](#_7-2-every-url-in-the-bundle-is-page-relative),
+  [§7.3](#_7-3-share-json-—-the-link-preview-card)).
 - **Caching.** A media file is served `Cache-Control: public, no-cache`, so a replaced file is
   visible at once. A file last uploaded before 2026-11-11 20:27 UTC still carries
   `public, max-age=3600`: after its first re-upload, its old copy can show for up to an hour.
