@@ -1974,6 +1974,32 @@ The `@descix/app-sdk` README section "Records your hosted service owns" owns thi
 may call the record commands, `CORE_API_URL` per environment, what `invoke` rejects with, and a
 complete handler file. It ships in the package, at `node_modules/@descix/app-sdk/README.md`.
 
+**Table names and record ids.** In every `app_records_*` and `app_record_entry_*` command, `kb_id`
+and each record id (`file_id`, and every entry of `ids` and `file_ids`) is one plain name, never a
+path: a non-empty string of at most 1500 bytes with no `/`, no whitespace at either end and no
+control character, and not `.`, `..` or of the form `__x__`. A name that breaks this is refused
+`400 APP_RECORDS_SELECTOR_INVALID`. Send the string `"42"`, never the number `42`: a number as
+`kb_id`, or as an entry command's `file_id`, is refused `400 INVALID_PARAMS`. An empty `file_id` in
+a put or an entry command is refused without the first code. A media path (§10.1) is not a record id
+and keeps its `/`.
+
+**Proposals: the exception.** The platform enforces who writes and reads the table `proposals` of
+any app, which holds what visitors send with the shell's "Make a proposal" form. A signed-in user writes only their own proposal. Only
+an admin of the app (its owner, an app group admin, the community's owner or manager, a platform
+admin) reads, decides or deletes one; anyone else gets `403 PROPOSAL_ADMIN_ONLY`, even for their own.
+The app's service account is refused `403 SERVICE_PRINCIPAL_TYPED_TABLE`, and `records_service_only`
+also stops visitors' proposals (`403 RECORDS_SERVICE_ONLY`). An admin decides with `app_records_put`:
+
+```json
+{ "app_id": "<app_id>", "kb_id": "proposals", "records": [{ "file_id": "<file_id>", "type": "proposal",
+  "status": "awarded", "award": { "amount": "250", "token": "EGPT", "for": "Lesson plan" } }] }
+```
+
+- `status` is `new`, `accepted`, `declined` or `awarded`; `note` is optional. `awarded` requires `award` in the same write, and no other status accepts it. The platform stamps `decided_by` and `decided_at`. Sending either, or using `app_record_entry_create`, `_update` or `_delete`, is refused `400 PROPOSAL_FIELD_INVALID`.
+- `awarded` is final: another decision, or a delete, is refused `409 PROPOSAL_AWARDED_FINAL`. An exact repeat of any decision writes nothing and answers `unchanged: true`. The author can edit only while the status is `new` (`409 PROPOSAL_DECIDED_LOCKED`).
+- Decide from a page inside the shell (`DeSciX.call`) or the CLI (`descix mcp execute`). A connector session on PROD is refused `403 SCOPE_DENIED`.
+- Read with `app_records_query`, or `app_records_get` with `file_ids: ["<file_id>"]` and `fields: ["status","award","decided_by","decided_at"]`; an unknown id answers `records: []`. `get_proposal_form` returns the full contract under `decision`.
+
 ### 9.5 Register, deploy, and where the commands appear
 
 **Write the service README.** Copy `templates/SERVICE_README_TEMPLATE.md` to
