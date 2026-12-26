@@ -740,8 +740,7 @@ contract.
 **The view belongs to the shell, not to a page.** The shell does not see your site navigate
 inside its frame: the view your face started in (`default_view`) or the last view your site
 asked for stays in effect on every page of your site, and goes back to the starting view only
-when the user switches to another app. An app opened from the store at `https://descix.net`
-starts in `SplitView` whatever its `share.json` says. So a page that must be chat-free asks on
+when the user switches to another app. So a page that must be chat-free asks on
 load, and a page that wants the chat beside it asks for that:
 
 ```js
@@ -1128,10 +1127,10 @@ The codes every Powch request can reject with (§5.4) apply here too, and the ti
   `<host> wants you to sign in with your <chain> account:` (the first line of an EIP-4361 "Sign-In
   with Ethereum" message) and refuses with `SIGN_IN_DOMAIN_MISMATCH` unless `<host>` is the host of
   the page that asked, compared without case. That host is the shell's, which is your page's
-  (§5.3): `<app_id>.descix.net` on your app's face, `descix.net` when the app is opened from the
-  store, and `localhost:<Port>` under `descix serve`. Build the host from `location.host` when you
-  make the call; a sign-in message written with a fixed `<app_id>.descix.net` is refused under
-  `descix serve` and from the store. A message with no such line is not checked for a host.
+  (§5.3): `<app_id>.descix.net` on your app's face, the custom domain's host on a custom domain
+  mapped to the app, and `localhost:<Port>` under `descix serve`. Build the host from
+  `location.host` when you make the call; a sign-in message written with a fixed
+  `<app_id>.descix.net` is refused under `descix serve` and on a custom domain. A message with no such line is not checked for a host.
 
 ### 5.7 The Powch panel over your page
 
@@ -1560,8 +1559,8 @@ means the edge read no valid `share.json` (absent, or invalid: the edge never re
 the binding without `defaultView` and the platform's generic head) and the shell starts in
 `SplitView`.
 
-Scope: the face only. An app opened from the store at `https://descix.net` starts in `SplitView`
-whatever its `share.json` says. Under `descix serve` a static site's `share.json` is read into the
+The store opens your app by navigating to its face (§8), so this is the view it starts in from the
+store too. Under `descix serve` a static site's `share.json` is read into the
 local binding the same way, and an invalid file stops the serve with the upload's field-named
 error; a site served by its own dev server (`site.port`) carries no default view. The banner's
 `First view:` line says which applied; for a dev-server site on port 5180 it reads
@@ -1752,14 +1751,41 @@ page-load id and the site token. Not known: what else it sends on other pages or
 visit, what Cloudflare keeps, and who reads it. No DeSciX command or `@descix/app-sdk` surface
 reports its data to you.
 
-**Where your site runs.** The App Shell frames your site same-origin in two places. At
-`https://<app_id>.descix.net/` the shell runs at your app's own host and frames
-`https://<app_id>.descix.net/prod/<app_id>/site/index.html`. Opened from the store, the shell at
-`https://descix.net/` frames `https://descix.net/prod/<app_id>/site/index.html`. It is the same
-shell bundle in both places: it renders the top bar, the chat (both dropped in `NoChrome`) and
+**Where your site runs.** Your app opens at its own face, `https://<app_id>.descix.net/`, or at
+a custom domain mapped to the app. A copy of the App Shell bound to your app runs there and frames
+`https://<app_id>.descix.net/prod/<app_id>/site/index.html` on that same origin. The store at
+`https://descix.net/` opens your app by navigating the tab to its face; it does not frame it.
+Your site's files are served only on your app's own host: the same path on `https://descix.net/`
+or on another app's host answers `404` with the body `Not found on this host`. Only the
+platform's own apps, listed in Cloud's `PLATFORM_APPS` config key, are framed on `descix.net`
+itself (for example `daita` and `daita-docs`), and an app you publish is never one of them.
+`https://daita.descix.net/` redirects to `https://descix.net/`. The shell renders the top bar, the chat (both dropped in `NoChrome`) and
 the Powch panel around your frame, and Powch is always the shell's own frame at
 `https://powch.descix.net/`, never a frame inside your site. Your site renders only itself and
-reaches the shell through `DeSciXAppSDK.js` or `@descix/app-sdk` (§5.2).
+reaches the shell through `DeSciXAppSDK.js` or `@descix/app-sdk` (§5.2). Measured on PROD on
+2026-12-26 UTC with `curl -sI`:
+
+```bash
+curl -sI https://egpt.descix.net/prod/egpt/site/index.html             # HTTP/2 200, text/html
+curl -sI https://descix.net/prod/egpt/site/index.html                  # HTTP/2 404, text/plain
+curl -sI https://egpt-godsworld.descix.net/prod/egpt/site/index.html   # HTTP/2 404, text/plain
+curl -sI https://daita.descix.net/                                     # HTTP/2 301, location: https://descix.net/
+```
+
+The store's choice between navigating and framing was read from the shell served at
+`https://descix.net/` on 2026-12-26 UTC; it has not been watched in a browser.
+
+**Sign-in is per host.** Powch issues a session to one origin, and it lives in that origin's
+storage. A page on one app's host cannot read another host's session, so a member signed in on
+`https://descix.net/` or on another app's face is not signed in on yours until they sign in
+there. On a `descix.net` subdomain that sign-in is first-party and takes one approval on the Powch
+panel; on a custom domain it takes the passkey. Read from the platform source, not run with a
+signed-in account.
+
+**What your page can call.** Your page reaches the platform through the shell on its own host
+(`DeSciX.call`, §5.3), with the signed-in member's session. There is no per-app command
+allow-list: your page can call any command its signed-in member can. Decide anything of value on
+a server (your app's own service, §9), never from an answer read in the page.
 
 ### 8.1 How your files are cached — what the browser actually gets
 
@@ -2018,8 +2044,9 @@ indexes the README. A deployed service can register itself at each start instead
 `createServiceBootstrap` from `@descix/cloud-core/service-bootstrap`; the reference service does,
 and its health reply carries the outcome.
 
-**Deploy.** `descix microservice --help` lists `init`, `register`, `vectorize`, `list`, `health`,
-`reload` and `restart`. There is no deploy verb, and `restart` is for a local service on the dev
+**Deploy.** `descix microservice --help` lists `init`, `register`, `health` and `restart` with
+PROD's entry in the command-surface cache (§2.1); with no entry for the origin, or with `--admin`,
+it also lists `vectorize`, `list` and `reload`. There is no deploy verb, and `restart` is for a local service on the dev
 environment. A deploy to production is a platform act: apply the wall rule at the top of this
 page and hand the platform team the repository, the commit, and the names in `service.secrets`.
 What that deploy does with your directory:
@@ -2170,12 +2197,13 @@ npx -y -p @descix/cli@6.0.0 descix app media-upload -a <app_id> -f cover.png --p
   `application/json`, `.js` and `.mjs` → `text/javascript`; an extension the CLI does not know
   goes up as `application/octet-stream`.
 - **URL.** Use the `public_url` the receipt prints, `https://<app_id>.descix.net/assets/<path>`.
-  The same file is also served in path form on any host of the environment:
-  `https://descix.net/prod/<app_id>/assets/<path>`.
+  The same file is also served in path form on `descix.net` and on your app's own host,
+  `https://descix.net/prod/<app_id>/assets/<path>`; on another app's host the path form answers
+  `404` with the body `Not found on this host`.
   A bare `/assets/<path>` resolves against the host's own app: on another app's host it is a 404,
   and on `descix.net`, which is `daita`'s host, it answers with `daita`'s media. Responses carry
-  `access-control-allow-origin: *`, so your pages framed by the store shell at
-  `https://descix.net/` load the `public_url` cross-origin, or the path form same-origin. The path form adds `Content-Security-Policy: sandbox` and
+  `access-control-allow-origin: *`, so a page on another origin loads the `public_url`
+  cross-origin; your own site's pages, on your app's face, load it same-origin. The path form adds `Content-Security-Policy: sandbox` and
   `X-Content-Type-Options: nosniff`: an HTML or SVG file opened there as a page runs sandboxed,
   while images, scripts, fonts and `fetch()` loads are unaffected; the `public_url` adds neither.
   An `.html` file goes up as `text/html`, and at the `public_url` it is served with no
