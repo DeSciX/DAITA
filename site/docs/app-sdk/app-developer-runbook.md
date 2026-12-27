@@ -1875,6 +1875,16 @@ rules about who may do what, and its own commands, which it declares in the serv
 way they reach the platform's own. An app that is only pages and a knowledge base needs no service;
 an app that keeps anything per user, or decides anything on a user's behalf, does.
 
+**What the platform holds, and what your app owns.** The platform's capabilities are generic and
+the same for every app: sign-in and payments through Powch, entitlements, AI credits, app records
+as a simple store, media and knowledge bases. What is specific to your app is yours: its inventory
+of in-app purchases, its user roles, and any data that needs a real database or a large scale.
+Powch gives your users single sign-on and payments, not an inventory of what your app sells and
+not roles per app. App records are a small generic store (§9.4), not a database for a
+sophisticated or massively scaled app. Do not expect the platform to add a model specific to your
+app, and do not ask for one: an app with these needs runs its own service (§9.1) and its own
+database, and using cloud services outside the platform for what the platform lacks is by design.
+
 The service uses a third published package, `@descix/cloud-core` (2.4.0 on npm): the config
 bootstrap, the check of the platform's signature on each call, and the client the service calls
 the platform with.
